@@ -1,0 +1,115 @@
+// Cronometer "Servings" CSV export parser.
+// Typical header: Day,Time,Group,Food Name,Amount,Energy (kcal),...
+// Older exports omit Time. Some locales use ";" and decimal commas.
+
+export function foodKey(name) {
+  return String(name).normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+export function cleanName(name) {
+  return String(name).normalize('NFKC').trim().replace(/\s+/g, ' ');
+}
+
+function detectDelimiter(text) {
+  const firstLine = text.slice(0, text.indexOf('\n') === -1 ? text.length : text.indexOf('\n'));
+  const count = (ch) => firstLine.split(ch).length - 1;
+  const c = count(','), s = count(';'), t = count('\t');
+  if (t > c && t > s) return '\t';
+  if (s > c) return ';';
+  return ',';
+}
+
+// RFC 4180-ish parser: quoted fields, escaped quotes, CRLF, embedded newlines.
+export function parseCSV(text, delim) {
+  text = String(text).replace(/^﻿/, '');
+  delim ||= detectDelimiter(text);
+  const rows = [];
+  let row = [], field = '', i = 0, inQ = false;
+  const n = text.length;
+  while (i < n) {
+    const ch = text[i];
+    if (inQ) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { field += '"'; i += 2; continue; }
+        inQ = false; i++; continue;
+      }
+      field += ch; i++; continue;
+    }
+    if (ch === '"' && field === '') { inQ = true; i++; continue; }
+    if (ch === delim) { row.push(field); field = ''; i++; continue; }
+    if (ch === '\r') { i++; continue; }
+    if (ch === '\n') { row.push(field); rows.push(row); row = []; field = ''; i++; continue; }
+    field += ch; i++;
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row); }
+  return { rows: rows.filter((r) => r.some((f) => f.trim() !== '')), delim };
+}
+
+const pad = (n) => String(n).padStart(2, '0');
+
+export function normalizeDate(s) {
+  s = String(s || '').trim();
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s) || /^(\d{4})\/(\d{1,2})\/(\d{1,2})/.exec(s);
+  if (m) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s); // US M/D/YYYY
+  if (m) return `${m[3]}-${pad(m[1])}-${pad(m[2])}`;
+  return null;
+}
+
+function parseNumber(s, delim) {
+  s = String(s ?? '').trim();
+  if (!s) return NaN;
+  if (delim === ';') s = s.replace(/\./g, '').replace(',', '.'); // 1.234,5 -> 1234.5
+  else s = s.replace(/,/g, '');
+  return parseFloat(s);
+}
+
+function findCol(header, tests) {
+  for (const t of tests) {
+    const i = header.findIndex((h) => t.test(h));
+    if (i !== -1) return i;
+  }
+  return -1;
+}
+
+export class ImportError extends Error {}
+
+/**
+ * Returns { days: { 'YYYY-MM-DD': { [foodKey]: { name, kcal, n } } }, entries, skipped }
+ */
+export function parseServings(text) {
+  const { rows, delim } = parseCSV(text);
+  if (!rows.length) throw new ImportError('The file is empty.');
+
+  const headerIdx = rows.findIndex((r) => r.some((h) => /food\s*name/i.test(h)));
+  if (headerIdx === -1) {
+    const looksDaily = rows[0].some((h) => /^date$/i.test(h.trim())) && rows[0].some((h) => /energy/i.test(h));
+    throw new ImportError(looksDaily
+      ? 'This looks like the Daily Nutrition export. In Cronometer, export “Servings” instead.'
+      : 'Couldn’t find a “Food Name” column. Make sure this is Cronometer’s Servings export.');
+  }
+  const header = rows[headerIdx].map((h) => h.trim());
+  const cDay = findCol(header, [/^day$/i, /^date$/i, /^day\b/i, /date/i]);
+  const cFood = findCol(header, [/^food\s*name$/i, /food\s*name/i]);
+  const cKcal = findCol(header, [/^energy\s*\(kcal\)$/i, /energy.*kcal/i, /^calories/i, /kcal/i, /^energy/i]);
+  if (cDay === -1) throw new ImportError('Couldn’t find a “Day” column in this CSV.');
+  if (cKcal === -1) throw new ImportError('Couldn’t find an “Energy (kcal)” column in this CSV.');
+
+  const days = {};
+  let entries = 0, skipped = 0;
+  for (const r of rows.slice(headerIdx + 1)) {
+    const date = normalizeDate(r[cDay]);
+    const name = cleanName(r[cFood] ?? '');
+    if (!date || !name) { skipped++; continue; }
+    let kcal = parseNumber(r[cKcal], delim);
+    if (!Number.isFinite(kcal) || kcal < 0) kcal = 0;
+    const key = foodKey(name);
+    const day = (days[date] ||= {});
+    const f = (day[key] ||= { name, kcal: 0, n: 0 });
+    f.kcal += kcal;
+    f.n++;
+    entries++;
+  }
+  if (!entries) throw new ImportError('No food entries were found in this file.');
+  return { days, entries, skipped };
+}
