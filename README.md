@@ -1,5 +1,7 @@
 # Daily Goals
 
+**Live app:** https://mushypolter.github.io/daily-goals/ (open in Safari → Share → Add to Home Screen)
+
 A daily goal-tracking web app for iPhone. It installs to the Home Screen as a PWA, works offline, and keeps every piece of data on the device. There is no account and no server.
 
 ## Put it on your iPhone
