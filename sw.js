@@ -1,16 +1,19 @@
 // Offline support: precache the app shell, serve from cache, refresh in the background.
 // Bump VERSION when you deploy changes so old caches are cleaned up.
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = `daily-goals-${VERSION}`;
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/main.js', 'js/store.js', 'js/dates.js', 'js/scoring.js', 'js/cronometer.js', 'js/ui.js', 'js/charts.js',
+  'js/main.js', 'js/version.js', 'js/update.js', 'js/store.js', 'js/dates.js', 'js/scoring.js', 'js/cronometer.js', 'js/ui.js', 'js/charts.js',
   'js/views/day.js', 'js/views/history.js', 'js/views/trends.js', 'js/views/settings.js', 'js/views/foods.js',
-  'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's HTTP cache so a new version never precaches stale files.
+  e.waitUntil(caches.open(CACHE)
+    .then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -28,7 +31,8 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const cached = await cache.match(isNav ? 'index.html' : req, { ignoreSearch: true });
-    const network = fetch(req).then((res) => {
+    // Revalidate with the server (cheap 304 when unchanged) instead of trusting the HTTP cache.
+    const network = fetch(isNav ? 'index.html' : req.url, { cache: 'no-cache' }).then((res) => {
       if (res.ok) cache.put(isNav ? 'index.html' : req, res.clone());
       return res;
     }).catch(() => null);

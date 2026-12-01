@@ -8,6 +8,8 @@ import {
   esc, openSheet, showToast, confirmSheet, saveFile, pickFile, readText, ICONS, isIOS, isStandalone,
 } from '../ui.js';
 import { startImport } from './foods.js';
+import { APP_VERSION } from '../version.js';
+import { checkForUpdate } from '../update.js';
 
 const TYPE_LABEL = { minutes: 'Minutes', count: 'Count', check: 'Done / not done', eating: 'Healthy eating' };
 
@@ -103,7 +105,7 @@ export function SettingsView() {
             <p><b>Day score</b> = base + bonus − penalties, kept between 0 and 10. The day rolls over at 4:00 AM, so late nights count toward the previous day.</p>
           </div>
         </section>
-        <p class="foot-note center">Daily Goals · v1 · works offline</p>
+        <p class="foot-note center">Daily Goals · version ${APP_VERSION} · works offline<br><button class="linklike" data-act="update">Check for updates</button></p>
       </div>`;
   }
 
@@ -124,6 +126,14 @@ export function SettingsView() {
       case 'import': startImport(); break;
       case 'backup': await backup(); break;
       case 'restore': await restore(); break;
+      case 'update': {
+        const r = await checkForUpdate();
+        if (r === 'updating') showToast({ html: 'Downloading the new version — the app will reload…', duration: 8000 });
+        else if (r === 'current') showToast({ tone: 'good', html: `You’re up to date · version ${APP_VERSION}` });
+        else if (r === 'offline') showToast({ tone: 'warn', html: 'Couldn’t check — are you offline?' });
+        else showToast({ html: 'Updates only work in the installed app (https).' });
+        break;
+      }
     }
   }
 

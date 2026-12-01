@@ -85,20 +85,21 @@ export function confirmSheet({ title, message, confirm = 'OK', danger = false, c
 /* ---------------- toast ---------------- */
 
 let toastTimer = null;
-export function showToast({ html, tone = 'neutral', undo, duration = 3400 }) {
+export function showToast({ html, tone = 'neutral', undo, action, duration = 3400 }) {
+  if (undo) action = { label: 'Undo', fn: undo };
   const layer = document.getElementById('toast-layer');
   layer.querySelectorAll('.toast').forEach((t) => t.remove());
   const el = document.createElement('div');
   el.className = `toast tone-${tone}`;
   el.setAttribute('role', 'status');
-  el.innerHTML = `<span class="toast-text">${html}</span>${undo ? '<button class="toast-undo">Undo</button>' : ''}`;
+  el.innerHTML = `<span class="toast-text">${html}</span>${action ? `<button class="toast-undo">${esc(action.label)}</button>` : ''}`;
   layer.appendChild(el);
   requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('show')));
   const hide = () => { el.classList.remove('show'); setTimeout(() => el.remove(), 300); };
-  if (undo) el.querySelector('.toast-undo').onclick = () => { clearTimeout(toastTimer); hide(); undo(); };
+  if (action) el.querySelector('.toast-undo').onclick = () => { clearTimeout(toastTimer); hide(); action.fn(); };
   el.addEventListener('click', (e) => { if (!e.target.closest('.toast-undo')) { clearTimeout(toastTimer); hide(); } });
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(hide, undo ? duration + 1500 : duration);
+  toastTimer = setTimeout(hide, action ? duration + 1500 : duration);
 }
 
 /* ---------------- animations ---------------- */

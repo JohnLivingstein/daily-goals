@@ -2,6 +2,7 @@
 import { load, flush, onSaveError, state } from './store.js';
 import { appToday } from './dates.js';
 import { showToast, ICONS } from './ui.js';
+import { initUpdates } from './update.js';
 import { DayView } from './views/day.js';
 import { HistoryView } from './views/history.js';
 import { TrendsView } from './views/trends.js';
@@ -86,9 +87,7 @@ async function boot() {
   });
   window.addEventListener('pagehide', () => flush());
 
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW registration failed', e));
-  }
+  initUpdates();
   window.__app = { state: () => state }; // handy for debugging in Safari Web Inspector
 }
 
