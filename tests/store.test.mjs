@@ -83,12 +83,18 @@ test('v1 ✓/✗ tags migrate to 100% / 0% (and old backups restore)', async () 
   assert.equal(e.u, 150);
 });
 
-test('rating labels', () => {
-  assert.equal(St.ratingLabel(null), 'Unrated');
-  assert.equal(St.ratingLabel(0), 'Bad');
-  assert.equal(St.ratingLabel(60), 'OK');
-  assert.equal(St.ratingLabel(70), 'Good');
-  assert.equal(St.ratingLabel(100), 'Great');
+test('scores are whole numbers from 0 to 100 (= % healthy)', () => {
+  St.state.foods = { a: { name: 'A', score: null } };
+  St.state.foodLog = { '2026-11-28': { items: [['a', 1000, 1]] } };
+  St.setFoodScore('a', 72.6);
+  assert.equal(St.state.foods.a.score, 73);
+  assert.equal(St.scoreFor('2026-11-28').eating.h, 730);
+  St.setFoodScore('a', 140);
+  assert.equal(St.state.foods.a.score, 100);
+  St.setFoodScore('a', -5);
+  assert.equal(St.state.foods.a.score, 0);
+  St.setFoodScore('a', null);
+  assert.equal(St.state.foods.a.score, null);
 });
 
 test('backup parse validates the file', () => {

@@ -31,14 +31,14 @@ To try it on a computer first, run `python3 -m http.server 8080` in this folder 
 
 1. On cronometer.com, open **Export Data** in your account settings. Pick a date range and export the **Servings** file ("Food & Recipe Entries", `servings.csv`). Menu names can vary slightly between Cronometer versions.
 2. Save the CSV to Files. In the app, tap **Import from Cronometer** on the eating card, or under More, and choose the file.
-3. Rate each new food **Bad, Poor, OK, Good or Great**. Foods you've rated before keep their rating automatically.
+3. Score each new food **out of 100**. Tap the bar where you want it, drag to adjust, or tap the number to type an exact score. Foods you've scored before keep their score automatically.
 
 Notes on how imports behave:
 
-- A rating splits a food's calories: Bad counts 0% healthy, Poor 25%, OK 50%, Good 75%, Great 100%, and the rest counts as unhealthy. For example, 400 kcal of a Good food adds 300 healthy and 100 unhealthy. The day's healthy % is computed from these totals.
-- Unrated foods count toward neither side until you rate them. The day shows a reminder while any remain.
+- **The score is the % of the food's calories that count as healthy**, and the rest counts as unhealthy. For example, 400 kcal of a 70/100 food adds 280 healthy and 120 unhealthy. The day's healthy % is computed from these totals.
+- Unscored foods count toward neither side until you score them. The day shows a reminder while any remain.
 - Re-importing dates you've already imported **replaces** those days' food data, so nothing is double-counted.
-- **More → My foods** lists every food with its rating. Tap one to change the rating, or fine-tune it to any value from 0–100% with the slider. Every day it appears on is rescored. You can filter by rating and sort by most calories.
+- **More → My foods** lists every food with its score. Tap one to change it, and every day it appears on is rescored. You can sort by name, calories or score.
 - Manual healthy/unhealthy calories are still available. They are *added on top of* any imported data for that day.
 
 ## Backups

@@ -5,24 +5,9 @@ import { appToday, addDays, isKey } from './dates.js';
 import { scoreDay } from './scoring.js';
 
 export const APP_ID = 'daily-goals';
-export const SCHEMA = 2; // v2: foods carry a 0–100 healthiness score instead of a ✓/✗ tag
+export const SCHEMA = 2; // v2: foods carry a 0–100 score (% healthy) instead of a ✓/✗ tag
 
-// Rating presets. A food's calories count `score`% healthy and the rest unhealthy.
-export const RATINGS = [
-  { score: 0, label: 'Bad' },
-  { score: 25, label: 'Poor' },
-  { score: 50, label: 'OK' },
-  { score: 75, label: 'Good' },
-  { score: 100, label: 'Great' },
-];
-
-export function ratingLabel(score) {
-  if (score == null) return 'Unrated';
-  return RATINGS.reduce((best, r) => (Math.abs(r.score - score) < Math.abs(best.score - score) ? r : best)).label;
-}
-
-// 0..4 bucket for colouring
-export const ratingStep = (score) => (score == null ? null : Math.round(score / 25));
+// A food's score (0–100) is the % of its calories that count as healthy; the rest count as unhealthy.
 
 export const DEFAULT_TASKS = [
   { id: 'work', name: 'Work', type: 'minutes', unit: 'min', target: 180, priority: 5, difficulty: 4, schedule: 'daily' },

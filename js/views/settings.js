@@ -79,7 +79,7 @@ export function SettingsView() {
             <a class="row-link" href="#/foods">${ICONS.food}<span>My foods</span><span class="row-val">${rated} rated</span></a>
             ${unrated ? `<a class="row-link" href="#/review">${ICONS.alert}<span>Needs rating</span><span class="badge">${unrated}</span></a>` : ''}
           </div>
-          <p class="foot-note">In Cronometer, open Export Data (in your account settings on cronometer.com), choose a date range and export <b>Servings</b> (“Food &amp; Recipe Entries”). Rate each food once from Bad (0% healthy) to Great (100%) — its calories are split by that rating. Re-importing the same dates replaces them — nothing is double-counted.</p>
+          <p class="foot-note">In Cronometer, open Export Data (in your account settings on cronometer.com), choose a date range and export <b>Servings</b> (“Food &amp; Recipe Entries”). Score each food once out of 100 — that’s the % of its calories that count as healthy. Re-importing the same dates replaces them — nothing is double-counted.</p>
         </section>
 
         <section class="group">
@@ -98,7 +98,7 @@ export function SettingsView() {
           <h2 class="group-title">How scoring works</h2>
           <div class="card prose">
             <p><b>Credit per task</b> c = actual ÷ target. Up to the target, credit = c. Past it, a bonus that tops out at +30%: 1.5× → 1.16, 2× → 1.23, 3× → 1.29.</p>
-            <p><b>Healthy eating</b> c = healthy % ÷ target %. Each imported food’s calories are split by its rating: Bad 0% healthy, Poor 25%, OK 50%, Good 75%, Great 100% (or any value you set with the slider).</p>
+            <p><b>Healthy eating</b> c = healthy % ÷ target %. Each imported food has a score out of 100 that is the % of its calories counted as healthy: 400 kcal of a 70/100 food adds 280 healthy and 120 unhealthy.</p>
             <p><b>Base</b> = 10 × Σ(weight × credit) ÷ Σ(weights of today’s active tasks). Unlogged tasks count as 0. On rest days the every-other-day task is left out entirely.</p>
             <p><b>Penalties</b> follow an S-curve that never exceeds its max: phone up to −2.0 (−0.6 at 1 h over), late bedtime up to −1.5 (−0.75 at 1 h late).</p>
             <p><b>Early bedtime</b> earns up to +0.5 (+0.3 at 30 min early).</p>
@@ -273,7 +273,7 @@ export function TaskEditView(id) {
           <p class="weight-line" id="wl">${weightLine()}</p>
           <div class="field"><span>Schedule</span>${seg('schedule', [['daily', 'Every day'], ['alternate', 'Every other day']])}</div>
           ${t.schedule === 'alternate' ? '<p class="foot-note">Today shows a “day” toggle for this task. It alternates automatically; on off days the task is left out of scoring.</p>' : ''}
-          ${t.type === 'eating' ? '<p class="foot-note">Credit = healthy % ÷ target %. Calories come from Cronometer imports, split by each food’s rating (Bad 0% … Great 100% healthy), plus manual entries.</p>' : ''}
+          ${t.type === 'eating' ? '<p class="foot-note">Credit = healthy % ÷ target %. Calories come from Cronometer imports, split by each food’s score out of 100 (= % healthy), plus manual entries.</p>' : ''}
         </div>
         <div class="form-actions">
           <button class="btn primary" data-act="save">${isNew ? 'Add task' : 'Save'}</button>
