@@ -26,37 +26,75 @@ test('past days keep their stored settings', () => {
   St.state.settings.tasks.find((t) => t.id === 'read').target = 30;
 });
 
-test('re-importing overlapping dates replaces instead of duplicating; tags carry over', () => {
+test('re-importing overlapping dates replaces instead of duplicating; ratings carry over', () => {
   St.state.days = {}; St.state.foodLog = {}; St.state.foods = {};
   St.state.meta.startDate = '2026-11-01';
   const parsed = { entries: 2, days: { '2026-11-25': { apple: { name: 'Apple', kcal: 95, n: 1 }, fries: { name: 'Fries', kcal: 365, n: 1 } } } };
   const a = St.applyImport(parsed);
   assert.deepEqual(a.newFoods.sort(), ['apple', 'fries']);
-  St.setFoodTag('apple', 'h');
-  St.setFoodTag('fries', 'u');
+  St.setFoodScore('apple', 100);
+  St.setFoodScore('fries', 0);
   const b = St.applyImport(parsed);
   assert.deepEqual(b.newFoods, []);
   assert.deepEqual(b.replaced, ['2026-11-25']);
   const e = St.scoreFor('2026-11-25').eating;
   assert.equal(e.h, 95);
   assert.equal(e.u, 365);
-  // flipping a tag rescoring the day
-  St.setFoodTag('fries', 'h');
+  // re-rating rescores the day
+  St.setFoodScore('fries', 100);
   assert.equal(St.scoreFor('2026-11-25').eating.h, 460);
 });
 
-test('untagged foods count toward neither side', () => {
-  St.state.foods.mystery = { name: 'Mystery', tag: null };
-  St.state.foodLog['2026-11-26'] = { items: [['apple', 100, 1], ['mystery', 500, 1]] };
+test('a rating splits a food\'s calories between healthy and unhealthy', () => {
+  St.state.foods = { pasta: { name: 'Pasta', score: 75 }, soda: { name: 'Soda', score: 25 }, rice: { name: 'Rice', score: 50 } };
+  St.state.foodLog = { '2026-11-27': { items: [['pasta', 400, 1], ['soda', 200, 1], ['rice', 100, 1]] } };
+  const e = St.scoreFor('2026-11-27').eating;
+  assert.equal(e.h, 300 + 50 + 50);
+  assert.equal(e.u, 100 + 150 + 50);
+  const it = St.scoreFor('2026-11-27').items.find((i) => i.id === 'eating');
+  assert.equal(Math.round(it.actual), 57); // 400 / 700 healthy
+});
+
+test('unrated foods count toward neither side', () => {
+  St.state.foods = { apple: { name: 'Apple', score: 100 }, mystery: { name: 'Mystery', score: null } };
+  St.state.foodLog = { '2026-11-26': { items: [['apple', 100, 1], ['mystery', 500, 1]] } };
   const e = St.scoreFor('2026-11-26').eating;
   assert.equal(e.h, 100);
   assert.equal(e.u, 0);
   assert.equal(e.untaggedKcal, 500);
 });
 
+test('v1 ✓/✗ tags migrate to 100% / 0% (and old backups restore)', async () => {
+  const v1 = {
+    app: 'daily-goals', schema: 1,
+    data: {
+      schema: 1, meta: { startDate: '2026-10-01' }, settings: {}, days: {},
+      foods: { kale: { name: 'Kale', tag: 'h' }, chips: { name: 'Chips', tag: 'u' }, new: { name: 'New', tag: null } },
+      foodLog: { '2026-10-02': { items: [['kale', 50, 1], ['chips', 150, 1]] } },
+    },
+  };
+  await St.restoreBackup(St.parseBackup(JSON.stringify(v1)));
+  assert.deepEqual(St.state.foods.kale, { name: 'Kale', score: 100 });
+  assert.deepEqual(St.state.foods.chips, { name: 'Chips', score: 0 });
+  assert.equal(St.state.foods.new.score, null);
+  assert.equal(St.state.schema, 2);
+  const e = St.scoreFor('2026-10-02').eating;
+  assert.equal(e.h, 50);
+  assert.equal(e.u, 150);
+});
+
+test('rating labels', () => {
+  assert.equal(St.ratingLabel(null), 'Unrated');
+  assert.equal(St.ratingLabel(0), 'Bad');
+  assert.equal(St.ratingLabel(60), 'OK');
+  assert.equal(St.ratingLabel(70), 'Good');
+  assert.equal(St.ratingLabel(100), 'Great');
+});
+
 test('backup parse validates the file', () => {
   assert.throws(() => St.parseBackup('nope'), /valid JSON/);
   assert.throws(() => St.parseBackup('{"a":1}'), /isn’t a Daily Goals backup/);
+  assert.throws(() => St.parseBackup('{"app":"daily-goals","schema":99,"data":{}}'), /newer version/);
   const ok = St.parseBackup(JSON.stringify(St.backupPayload()));
   assert.equal(ok.app, 'daily-goals');
 });

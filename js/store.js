@@ -5,7 +5,24 @@ import { appToday, addDays, isKey } from './dates.js';
 import { scoreDay } from './scoring.js';
 
 export const APP_ID = 'daily-goals';
-export const SCHEMA = 1;
+export const SCHEMA = 2; // v2: foods carry a 0–100 healthiness score instead of a ✓/✗ tag
+
+// Rating presets. A food's calories count `score`% healthy and the rest unhealthy.
+export const RATINGS = [
+  { score: 0, label: 'Bad' },
+  { score: 25, label: 'Poor' },
+  { score: 50, label: 'OK' },
+  { score: 75, label: 'Good' },
+  { score: 100, label: 'Great' },
+];
+
+export function ratingLabel(score) {
+  if (score == null) return 'Unrated';
+  return RATINGS.reduce((best, r) => (Math.abs(r.score - score) < Math.abs(best.score - score) ? r : best)).label;
+}
+
+// 0..4 bucket for colouring
+export const ratingStep = (score) => (score == null ? null : Math.round(score / 25));
 
 export const DEFAULT_TASKS = [
   { id: 'work', name: 'Work', type: 'minutes', unit: 'min', target: 180, priority: 5, difficulty: 4, schedule: 'daily' },
@@ -62,7 +79,11 @@ function normalize(s) {
   }
   for (const [k, f2] of Object.entries(out.foods)) {
     if (!f2 || typeof f2 !== 'object') { delete out.foods[k]; continue; }
-    if (f2.tag !== 'h' && f2.tag !== 'u') f2.tag = null;
+    // v1 -> v2: ✓ becomes 100% healthy, ✗ becomes 0%, so past scores don't change.
+    if (f2.score == null && (f2.tag === 'h' || f2.tag === 'u')) f2.score = f2.tag === 'h' ? 100 : 0;
+    delete f2.tag;
+    const sc = f2.score == null ? NaN : Number(f2.score);
+    f2.score = Number.isFinite(sc) ? Math.max(0, Math.min(100, Math.round(sc))) : null;
     f2.name ||= k;
   }
   return out;
@@ -206,10 +227,10 @@ export function eatingFor(date, day) {
   const untagged = [];
   if (log) {
     for (const [key, kcal] of log.items) {
-      const tag = state.foods[key]?.tag;
-      if (tag === 'h') ih += kcal;
-      else if (tag === 'u') iu += kcal;
-      else { un += kcal; untagged.push(key); }
+      const sc = state.foods[key]?.score;
+      if (sc == null) { un += kcal; untagged.push(key); continue; }
+      ih += (kcal * sc) / 100;
+      iu += (kcal * (100 - sc)) / 100;
     }
   }
   const mh = Math.max(0, Number(day?.manual?.h) || 0), mu = Math.max(0, Number(day?.manual?.u) || 0);
@@ -278,8 +299,8 @@ export function applyImport(parsed) {
     for (const [k, f] of Object.entries(foods)) {
       kcal += f.kcal;
       importFoods.add(k);
-      if (!state.foods[k]) state.foods[k] = { name: f.name, tag: null, first: date };
-      if (!state.foods[k].tag) newFoods.add(k);
+      if (!state.foods[k]) state.foods[k] = { name: f.name, score: null, first: date };
+      if (state.foods[k].score == null) newFoods.add(k);
     }
     if (date >= state.meta.startDate && date <= today && !state.days[date]) {
       materialize(date);
@@ -312,13 +333,14 @@ export function foodStats() {
   return m;
 }
 
-export function untaggedKeys() {
-  return Object.keys(state.foods).filter((k) => !state.foods[k].tag);
+export function unratedKeys() {
+  return Object.keys(state.foods).filter((k) => state.foods[k].score == null);
 }
 
-export function setFoodTag(key, tag) {
+// score: 0..100, or null to clear. Returns the dates that were rescored.
+export function setFoodScore(key, score) {
   if (!state.foods[key]) return [];
-  state.foods[key].tag = tag;
+  state.foods[key].score = score == null ? null : Math.max(0, Math.min(100, Math.round(score)));
   save();
   return Object.keys(state.foodLog).filter((d) => state.foodLog[d].items.some(([k]) => k === key));
 }

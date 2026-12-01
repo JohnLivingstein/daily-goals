@@ -31,13 +31,14 @@ To try it on a computer first, run `python3 -m http.server 8080` in this folder 
 
 1. On cronometer.com, open **Export Data** in your account settings. Pick a date range and export the **Servings** file ("Food & Recipe Entries", `servings.csv`). Menu names can vary slightly between Cronometer versions.
 2. Save the CSV to Files. In the app, tap **Import from Cronometer** on the eating card, or under More, and choose the file.
-3. Tag each new food ✓ (healthy) or ✗ (unhealthy). Foods you've tagged before are applied automatically.
+3. Rate each new food **Bad, Poor, OK, Good or Great**. Foods you've rated before keep their rating automatically.
 
 Notes on how imports behave:
 
-- Untagged foods count toward neither side until you tag them. The day shows a reminder while any remain.
+- A rating splits a food's calories: Bad counts 0% healthy, Poor 25%, OK 50%, Good 75%, Great 100%, and the rest counts as unhealthy. For example, 400 kcal of a Good food adds 300 healthy and 100 unhealthy. The day's healthy % is computed from these totals.
+- Unrated foods count toward neither side until you rate them. The day shows a reminder while any remain.
 - Re-importing dates you've already imported **replaces** those days' food data, so nothing is double-counted.
-- **More → My foods** lists every food. Tap one to flip ✓↔✗, and every day it appears on is rescored.
+- **More → My foods** lists every food with its rating. Tap one to change the rating, or fine-tune it to any value from 0–100% with the slider. Every day it appears on is rescored. You can filter by rating and sort by most calories.
 - Manual healthy/unhealthy calories are still available. They are *added on top of* any imported data for that day.
 
 ## Backups

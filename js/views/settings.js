@@ -1,6 +1,6 @@
 // "More": task list, habit limits, food, backup/restore, scoring notes.
 import {
-  state, save, settingsChanged, newTaskId, untaggedKeys, backupPayload, parseBackup, restoreBackup, markBackedUp, recordDates,
+  state, save, settingsChanged, newTaskId, unratedKeys, backupPayload, parseBackup, restoreBackup, markBackedUp, recordDates,
 } from '../store.js';
 import { appToday, fmtClock, fmtDur, clockToInput, inputToClock, daysBetween, keyOf } from '../dates.js';
 import { weightOf } from '../scoring.js';
@@ -32,8 +32,8 @@ export function SettingsView() {
   function render() {
     const s = state.settings;
     const total = s.tasks.reduce((a, t) => a + weightOf(t), 0);
-    const untagged = untaggedKeys().length;
-    const tagged = Object.keys(state.foods).length - untagged;
+    const unrated = unratedKeys().length;
+    const rated = Object.keys(state.foods).length - unrated;
     const lb = state.meta.lastBackupAt;
     const lbDays = lb ? daysBetween(keyOf(new Date(lb)), keyOf(new Date())) : null;
     const lbText = !lb ? 'Never backed up' : lbDays === 0 ? 'Last backup: today' : lbDays === 1 ? 'Last backup: yesterday' : `Last backup: ${lbDays} days ago`;
@@ -74,10 +74,10 @@ export function SettingsView() {
           <h2 class="group-title">Food</h2>
           <div class="card list">
             <button class="row-link" data-act="import">${ICONS.upload}<span>Import from Cronometer</span></button>
-            <a class="row-link" href="#/foods">${ICONS.food}<span>My foods</span><span class="row-val">${tagged} tagged</span></a>
-            ${untagged ? `<a class="row-link" href="#/review">${ICONS.alert}<span>Needs tagging</span><span class="badge">${untagged}</span></a>` : ''}
+            <a class="row-link" href="#/foods">${ICONS.food}<span>My foods</span><span class="row-val">${rated} rated</span></a>
+            ${unrated ? `<a class="row-link" href="#/review">${ICONS.alert}<span>Needs rating</span><span class="badge">${unrated}</span></a>` : ''}
           </div>
-          <p class="foot-note">In Cronometer, open Export Data (in your account settings on cronometer.com), choose a date range and export <b>Servings</b> (“Food &amp; Recipe Entries”). Re-importing the same dates replaces them — nothing is double-counted.</p>
+          <p class="foot-note">In Cronometer, open Export Data (in your account settings on cronometer.com), choose a date range and export <b>Servings</b> (“Food &amp; Recipe Entries”). Rate each food once from Bad (0% healthy) to Great (100%) — its calories are split by that rating. Re-importing the same dates replaces them — nothing is double-counted.</p>
         </section>
 
         <section class="group">
@@ -96,6 +96,7 @@ export function SettingsView() {
           <h2 class="group-title">How scoring works</h2>
           <div class="card prose">
             <p><b>Credit per task</b> c = actual ÷ target. Up to the target, credit = c. Past it, a bonus that tops out at +30%: 1.5× → 1.16, 2× → 1.23, 3× → 1.29.</p>
+            <p><b>Healthy eating</b> c = healthy % ÷ target %. Each imported food’s calories are split by its rating: Bad 0% healthy, Poor 25%, OK 50%, Good 75%, Great 100% (or any value you set with the slider).</p>
             <p><b>Base</b> = 10 × Σ(weight × credit) ÷ Σ(weights of today’s active tasks). Unlogged tasks count as 0. On rest days the every-other-day task is left out entirely.</p>
             <p><b>Penalties</b> follow an S-curve that never exceeds its max: phone up to −2.0 (−0.6 at 1 h over), late bedtime up to −1.5 (−0.75 at 1 h late).</p>
             <p><b>Early bedtime</b> earns up to +0.5 (+0.3 at 30 min early).</p>
@@ -262,7 +263,7 @@ export function TaskEditView(id) {
           <p class="weight-line" id="wl">${weightLine()}</p>
           <div class="field"><span>Schedule</span>${seg('schedule', [['daily', 'Every day'], ['alternate', 'Every other day']])}</div>
           ${t.schedule === 'alternate' ? '<p class="foot-note">Today shows a “day” toggle for this task. It alternates automatically; on off days the task is left out of scoring.</p>' : ''}
-          ${t.type === 'eating' ? '<p class="foot-note">Credit = healthy % ÷ target %. Calories come from Cronometer imports (tagged foods) plus manual entries.</p>' : ''}
+          ${t.type === 'eating' ? '<p class="foot-note">Credit = healthy % ÷ target %. Calories come from Cronometer imports, split by each food’s rating (Bad 0% … Great 100% healthy), plus manual entries.</p>' : ''}
         </div>
         <div class="form-actions">
           <button class="btn primary" data-act="save">${isNew ? 'Add task' : 'Save'}</button>

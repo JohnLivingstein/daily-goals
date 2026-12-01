@@ -87,7 +87,7 @@ export function HistoryView() {
       <span class="score-pill s${scoreStep(s.final)}">${s.final.toFixed(1)}</span>
       <span class="day-row-main"><span class="day-row-date">${esc(d === appToday() ? 'Today' : d === addDays(appToday(), -1) ? 'Yesterday' : fmtDate(d, 'short'))}</span>
       <span class="day-row-meta">${esc(bits.join(' · '))}</span></span>
-      ${untagged ? `<span class="row-flag" title="Foods need tagging">${ICONS.alert}</span>` : ''}
+      ${untagged ? `<span class="row-flag" title="Foods need rating">${ICONS.alert}</span>` : ''}
       <span class="chev">${ICONS.chevR}</span>
     </a>`;
   }

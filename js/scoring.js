@@ -81,7 +81,7 @@ export function isActive(task, alt) {
 /**
  * Score one day.
  * day: { tasks, alt, vals, bed, phone, bedtimeGoal, phoneAllowance }
- * eating: { h, u } — healthy / unhealthy calories (tagged imports + manual)
+ * eating: { h, u } — healthy / unhealthy calories (rated imports split by rating, plus manual)
  */
 export function scoreDay(day, eating) {
   const tasks = day.tasks || [];

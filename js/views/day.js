@@ -239,10 +239,10 @@ export function DayView(date, isToday) {
       <div class="eat-meta">
         <span><i class="key k-h"></i>Healthy ${fmtNum(e.h)}</span>
         <span><i class="key k-u"></i>Unhealthy ${fmtNum(e.u)}${n ? '' : ' kcal'}</span>
-        ${n ? `<span><i class="key k-n"></i>Untagged ${fmtNum(e.untaggedKcal)} kcal</span>` : ''}
+        ${n ? `<span><i class="key k-n"></i>Unrated ${fmtNum(e.untaggedKcal)} kcal</span>` : ''}
       </div>
       ${source ? `<div class="muted small eat-source">${esc(source)}</div>` : ''}
-      ${n ? `<a class="notice" href="#/review/${date}">${ICONS.alert}<span><b>${n} food${n > 1 ? "s need" : " needs"} tagging</b> · ${fmtNum(e.untaggedKcal)} kcal not counted yet</span>${ICONS.chevR}</a>` : ''}
+      ${n ? `<a class="notice" href="#/review/${date}">${ICONS.alert}<span><b>${n} food${n > 1 ? "s need" : " needs"} rating</b> · ${fmtNum(e.untaggedKcal)} kcal not counted yet</span>${ICONS.chevR}</a>` : ''}
       <div class="task-foot">
         <div class="quick">
           <button class="chip" data-act="import">${ICONS.upload}<span>Cronometer</span></button>
