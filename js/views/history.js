@@ -2,6 +2,7 @@
 import { state, scoreFor, recordDates } from '../store.js';
 import { appToday, dateOf, fmtDate, fmtClock, fmtDur, addDays } from '../dates.js';
 import { esc, ICONS } from '../ui.js';
+import { eventType } from '../events.js';
 import { scoreStep } from '../charts.js';
 
 let viewMonth = null; // 'YYYY-MM'
@@ -79,7 +80,7 @@ export function HistoryView() {
     const s = scoreFor(d);
     const active = s.items.filter((i) => i.active);
     const met = active.filter((i) => i.met).length;
-    const bits = [`${met}/${active.length} goals`];
+    const bits = [`${(s.day.events || []).map((e) => eventType(e.type).emoji).join('')}${s.day.events?.length ? ' ' : ''}${met}/${active.length} goals`];
     if (s.day.bed != null) bits.push(`bed ${fmtClock(s.day.bed)}`);
     if (s.day.phone != null) bits.push(`phone ${fmtDur(s.day.phone)}`);
     const untagged = s.eating.untagged.length;

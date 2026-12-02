@@ -1,4 +1,5 @@
 // Pure scoring functions. No DOM, no storage — unit-testable in Node.
+import { combineEvents } from './events.js';
 
 export const BONUS_CAP = 0.3;   // max +30% credit above target
 export const BONUS_RATE = 1.5;  // how fast the bonus saturates
@@ -83,45 +84,83 @@ export function isActive(task, alt) {
 
 /**
  * Score one day.
- * day: { tasks, alt, vals, bed, phone, bedtimeGoal, phoneAllowance, phoneMult?, bedMult? }
+ * day: { tasks, alt, vals, bed, phone, bedtimeGoal, phoneAllowance, phoneMult?, bedMult?, events? }
  * eating: { h, u } — healthy / unhealthy calories (rated imports split by rating, plus manual)
  */
 export function scoreDay(day, eating) {
   const tasks = day.tasks || [];
-  const active = tasks.filter((t) => isActive(t, day.alt));
-  const totalW = active.reduce((s, t) => s + weightOf(t), 0);
+  const mod = combineEvents(day.events);
+
+  // Special days: time away shrinks targets (never below 25%); a long enough absence makes
+  // tasks optional — they count only when doing them raises the score, so a special day
+  // can never lower it.
+  const shrink = Math.min(mod.time, 0.75);
+  const excusedBy = (t) => {
+    if (!mod.count) return false;
+    if (t.type === 'check') return mod.time >= 0.5 - 1e-9;
+    if (t.type === 'minutes' || t.type === 'count') return mod.time >= 1 - 1e-9;
+    return false;
+  };
+  const targetFor = (t) => {
+    const base = Number(t.target) || 0;
+    if (t.type === 'minutes' || t.type === 'count') return base * (1 - shrink);
+    if (t.type === 'eating') return Math.max(1, base - mod.eat);
+    return base;
+  };
+
+  const scheduled = tasks.filter((t) => isActive(t, day.alt));
+  const prog = new Map(tasks.map((t) => [t, taskProgress({ ...t, target: targetFor(t) }, day.vals?.[t.id], eating)]));
+  const cr = (t) => credit(prog.get(t).c);
+
+  const required = scheduled.filter((t) => !excusedBy(t));
+  const optional = scheduled.filter((t) => excusedBy(t));
+  let W = required.reduce((a, t) => a + weightOf(t), 0);
+  let C = required.reduce((a, t) => a + weightOf(t) * cr(t), 0);
+  let base = W > 0 ? (10 * C) / W : optional.length ? 10 : 0; // nothing required = nothing expected
+  const counted = new Set(required);
+  for (const t of [...optional].sort((a, b) => cr(b) - cr(a))) {
+    const w = weightOf(t), c = cr(t);
+    const next = (10 * (C + w * c)) / (W + w);
+    if (c > 0 && next > base + 1e-12) { counted.add(t); W += w; C += w * c; base = next; }
+  }
+  const totalW = W;
 
   const items = tasks.map((t) => {
-    const on = active.includes(t);
-    const p = taskProgress(t, day.vals?.[t.id], eating);
+    const on = counted.has(t);
+    const p = prog.get(t);
     const w = weightOf(t);
-    const cr = on ? credit(p.c) : 0;
+    const target = targetFor(t);
+    const c = scheduled.includes(t) ? cr(t) : 0;
     return {
-      id: t.id, task: t, active: on, weight: w, ...p, credit: cr,
-      met: on && p.c >= 1 - 1e-9,
-      points: on && totalW > 0 ? (10 * w * cr) / totalW : 0,
+      id: t.id, task: t, active: on, weight: w, ...p, credit: on ? c : 0, progressCredit: c,
+      baseTarget: Number(t.target) || 0,
+      adjusted: scheduled.includes(t) && Math.abs(target - (Number(t.target) || 0)) > 1e-9,
+      excused: optional.includes(t), // optional today (special day)
+      met: scheduled.includes(t) && p.c >= 1 - 1e-9,
+      points: on && totalW > 0 ? (10 * w * c) / totalW : 0,
       max: on && totalW > 0 ? (10 * w) / totalW : 0,
     };
   });
 
-  const base = items.reduce((s, it) => s + it.points, 0);
+  const bedGoalEff = day.bedtimeGoal == null ? null : (day.bedtimeGoal + mod.bed) % 1440;
+  const phoneAllowanceEff = (day.phoneAllowance ?? 0) + mod.phone;
 
   let bedOff = null, bedPenalty = 0, bedBonus = 0;
-  if (day.bed != null && day.bedtimeGoal != null) {
-    bedOff = bedOffset(day.bed, day.bedtimeGoal);
+  if (day.bed != null && bedGoalEff != null) {
+    bedOff = bedOffset(day.bed, bedGoalEff);
     bedPenalty = latePenalty(Math.max(0, bedOff), day.bedMult ?? 1);
     bedBonus = earlyBonus(Math.max(0, -bedOff), day.bedMult ?? 1);
   }
 
   let phoneOver = null, phonePen = 0;
   if (day.phone != null) {
-    phoneOver = day.phone - day.phoneAllowance;
-    phonePen = phonePenalty(day.phone, day.phoneAllowance, day.phoneMult ?? 1);
+    phoneOver = day.phone - phoneAllowanceEff;
+    phonePen = phonePenalty(day.phone, phoneAllowanceEff, day.phoneMult ?? 1);
   }
 
   const raw = base + bedBonus - bedPenalty - phonePen;
   return {
-    items, totalWeight: totalW, base,
+    items, totalWeight: totalW, base, mod, bedGoalEff, phoneAllowanceEff,
     bedOffset: bedOff, bedPenalty, bedBonus,
     phoneOver, phonePenalty: phonePen,
     raw, final: round1(clamp(raw, 0, 10)),

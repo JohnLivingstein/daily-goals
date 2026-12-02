@@ -1,48 +1,79 @@
-// Cronometer import, food rating (score out of 100 = % of calories that are healthy) and "My foods".
+// Cronometer import, food rating (Very bad … Amazing) and "My foods".
 import { state, applyImport, foodStats, setFoodScore, unratedKeys, scoreFor, save } from '../store.js';
 import { parseServings, ImportError } from '../cronometer.js';
 import { appToday, fmtDate } from '../dates.js';
-import { esc, fmtNum, pickFile, readText, showToast, haptic, burst, ICONS, confirmSheet } from '../ui.js';
-import { scoreBadge, sliderHTML, bindSliders, scoreSheet, scoreText } from '../rate.js';
+import { esc, fmtNum, pickFile, readText, showToast, haptic, burst, ICONS, confirmSheet, openSheet } from '../ui.js';
+import { RATINGS, ratingLabel, rateButtons, ratingPill, rateSheet, splitText } from '../rate.js';
 
 let pendingImport = null; // summary of the import that just happened, shown once on the review screen
 
-export async function startImport() {
-  const file = await pickFile('.csv,text/csv,text/comma-separated-values,text/plain');
-  if (!file) return;
-  let parsed;
-  try {
-    parsed = parseServings(await readText(file));
-  } catch (e) {
-    showToast({ tone: 'bad', html: esc(e instanceof ImportError ? e.message : 'Couldn’t read that file.'), duration: 6500 });
-    return;
-  }
+function finishImport(parsed) {
   pendingImport = applyImport(parsed);
   if (location.hash === '#/review') window.dispatchEvent(new HashChangeEvent('hashchange'));
   else location.hash = '#/review';
 }
 
-const splitText = (kcal, s) => (s == null
-  ? `${fmtNum(kcal)} kcal · tap or drag the bar to rate`
-  : `${fmtNum(kcal)} kcal → ${fmtNum((kcal * s) / 100)} healthy · ${fmtNum((kcal * (100 - s)) / 100)} unhealthy`);
+export async function startImport() {
+  const file = await pickFile('.csv,text/csv,text/comma-separated-values,text/plain');
+  if (!file) return;
+  let text;
+  try { text = await readText(file); } catch {
+    showToast({ tone: 'bad', html: 'Couldn’t read that file.', duration: 6500 });
+    return;
+  }
+  const saved = state.meta.csvKcalColumn;
+  try {
+    finishImport(parseServings(text, saved ? { kcalColumn: saved } : {}));
+  } catch (e) {
+    if (e instanceof ImportError && e.code === 'NO_KCAL') { pickKcalColumn(text, e); return; }
+    showToast({ tone: 'bad', html: esc(e instanceof ImportError ? e.message : 'Couldn’t read that file.'), duration: 8000 });
+  }
+}
 
-const rateTone = (s) => (s == null ? 'neutral' : s >= 60 ? 'good' : s <= 40 ? 'warn' : 'neutral');
+// The file labels calories in a way we don't recognise: let the person pick the column once.
+function pickKcalColumn(text, err) {
+  // plain numbers only (not dates, times or "1 cup")
+  const isNum = (v) => /^-?(\d{1,3}(,\d{3})+|\d+)?([.,]\d+)?$/.test(String(v ?? '').trim()) && /\d/.test(String(v));
+  const cols = err.headers.map((h, i) => ({ h, i, v: err.sample[i] ?? '' })).filter((c) => c.h);
+  const numeric = cols.filter((c) => isNum(c.v));
+  const rest = cols.filter((c) => !isNum(c.v));
+  const btn = (c) => `<button class="col-pick" data-col="${c.i}"><span>${esc(c.h)}</span><small>${c.v ? `e.g. ${esc(String(c.v).slice(0, 24))}` : 'empty'}</small></button>`;
+  openSheet({
+    title: 'Which column is calories?',
+    html: `<p class="sheet-sub">This Cronometer file labels its columns differently than expected. Tap the column with each food’s calories (kcal). The app remembers it for next time.</p>
+      <div class="col-list">${numeric.map(btn).join('')}</div>
+      ${rest.length ? `<details class="col-more"><summary>Other columns (${rest.length})</summary><div class="col-list">${rest.map(btn).join('')}</div></details>` : ''}`,
+    onMount(el, close) {
+      el.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-col]');
+        if (!b) return;
+        const col = err.headers[+b.dataset.col];
+        close();
+        try {
+          const parsed = parseServings(text, { kcalColumn: col });
+          state.meta.csvKcalColumn = col;
+          save();
+          finishImport(parsed);
+        } catch (e2) {
+          showToast({ tone: 'bad', html: esc(e2.message || 'Couldn’t read that file.'), duration: 8000 });
+        }
+      });
+    },
+  });
+}
 
-// One food with an inline slider and a tappable score (opens the exact-entry sheet).
-function sliderRow(k, kcal, metaText) {
+/* ---------------- review after import / unrated foods ---------------- */
+
+function rateRow(k, kcal) {
   const f = state.foods[k];
   return `<div class="food-row stacked${f.score != null ? ' is-rated' : ''}" data-row="${esc(k)}" data-kcal="${kcal}">
-    <div class="food-top">
-      <div class="food-main"><div class="food-name">${esc(f.name)}</div><div class="food-meta" data-meta>${metaText ?? splitText(kcal, f.score)}</div></div>
-      <button class="score-btn" data-type="${esc(k)}" aria-label="Type a score for ${esc(f.name)}">${scoreBadge(f.score)}</button>
-    </div>
-    ${sliderHTML(k, f.score, f.name)}
+    <div class="food-main"><div class="food-name">${esc(f.name)}</div>
+      <div class="food-meta">${fmtNum(kcal)} kcal${f.score != null ? ` · ${splitText(f.score)}` : ''}</div></div>
+    ${rateButtons(k, RATINGS.some((r) => r.score === f.score) ? f.score : f.score == null ? null : nearest(f.score))}
   </div>`;
 }
 
-const scaleHint = '<div class="rate-scale" aria-hidden="true"><span>0 · all unhealthy</span><span>50 · half</span><span>100 · all healthy</span></div>';
-
-/* ---------------- review after import / unrated foods ---------------- */
+const nearest = (s) => RATINGS.find((r) => r.label === ratingLabel(s)).score;
 
 export function ReviewView(date) {
   let root, keys, kcalOf, summary;
@@ -68,10 +99,6 @@ export function ReviewView(date) {
       }
       keys.sort((a, b) => (kcalOf[b] || 0) - (kcalOf[a] || 0));
       root.addEventListener('click', onClick);
-      bindSliders(root, {
-        onLive: (k, v, el) => updateRowLive(k, v, el),
-        onCommit: (k, v) => rate(k, v),
-      });
       render();
     },
     refresh: () => render(),
@@ -83,7 +110,7 @@ export function ReviewView(date) {
     const range = d.length === 1 ? fmtDate(d[0], 'md') : `${fmtDate(d[0], 'md')} – ${fmtDate(d[d.length - 1], 'md')}`;
     const lines = [
       `${s.entries} entries · ${s.foods} foods · ${fmtNum(s.kcal)} kcal`,
-      s.autoTagged ? `${s.autoTagged} food${s.autoTagged > 1 ? 's' : ''} you’d already rated kept their score.` : '',
+      s.autoTagged ? `${s.autoTagged} food${s.autoTagged > 1 ? 's' : ''} you’d already rated kept their rating.` : '',
       s.replaced.length ? `${s.replaced.length} day${s.replaced.length > 1 ? 's' : ''} replaced an earlier import (no duplicates).` : '',
       d.some((x) => x < state.meta.startDate) ? 'Days before you started tracking are stored but not scored.' : '',
     ].filter(Boolean);
@@ -101,7 +128,7 @@ export function ReviewView(date) {
     const rated = ratedCount();
     return `<div class="review-count"><b>${rated}</b> of ${keys.length} rated</div>
       <div class="bar thin"><div class="bar-fill" style="width:${(rated / keys.length) * 100}%"></div></div>
-      <div class="muted small">Score each food out of 100: the score is the % of its calories that count as healthy. A 70 counts 70% healthy and 30% unhealthy. Tap the bar where you want it, drag to adjust, or tap the number to type it. Unrated foods don’t count until you rate them.</div>`;
+      <div class="muted small">How healthy is each food? <b>Very bad</b> counts all its calories as unhealthy, <b>Bad</b> 25% healthy, <b>OK</b> half, <b>Good</b> 75%, <b>Amazing</b> all healthy. Unrated foods don’t count until you rate them.</div>`;
   }
 
   function render() {
@@ -117,39 +144,28 @@ export function ReviewView(date) {
         ${keys.length ? `
           <div class="card review-progress" id="progress">${progressInner()}</div>
           <div class="card list">
-            ${keys.map((k) => sliderRow(k, Math.round(kcalOf[k] || 0))).join('')}
-            ${scaleHint}
+            ${keys.map((k) => rateRow(k, Math.round(kcalOf[k] || 0))).join('')}
           </div>` : `
-          <div class="card empty-state">${ICONS.check}<div><b>Nothing to rate</b><div class="muted small">Every food ${summary ? 'in this import ' : ''}already has a score. You can change scores any time in My foods.</div></div></div>`}
+          <div class="card empty-state">${ICONS.check}<div><b>Nothing to rate</b><div class="muted small">Every food ${summary ? 'in this import ' : ''}already has a rating. You can change ratings any time in My foods.</div></div></div>`}
         <div class="form-actions"><a class="btn primary" href="${back}">Done</a><a class="btn ghost" href="#/foods">My foods</a></div>
       </div>`;
   }
 
-  function updateRowLive(k, v, el) {
-    const row = el.closest('[data-row]');
-    row.querySelector('.score-btn').innerHTML = scoreBadge(v);
-    row.querySelector('[data-meta]').textContent = splitText(+row.dataset.kcal, v);
-  }
-
-  function rate(k, v) {
-    const before = ratedCount();
-    setFoodScore(k, v);
-    haptic();
-    const row = root.querySelector(`[data-row="${CSS.escape(k)}"]`);
-    if (row) row.outerHTML = sliderRow(k, +row.dataset.kcal);
-    const prog = root.querySelector('#progress');
-    if (prog) prog.innerHTML = progressInner();
-    if (ratedCount() === keys.length && before < keys.length) {
-      burst(prog);
-      showToast({ tone: 'good', html: `<b>All rated</b> · scores updated · today ${scoreFor(appToday()).final.toFixed(1)}` });
-    }
-  }
-
   function onClick(e) {
-    const t = e.target.closest('[data-type]');
+    const t = e.target.closest('[data-rate]');
     if (t) {
-      const k = t.dataset.type;
-      scoreSheet(state.foods[k], (v) => rate(k, v));
+      const k = t.dataset.key, score = +t.dataset.rate;
+      const before = ratedCount();
+      setFoodScore(k, state.foods[k].score === score ? null : score);
+      haptic();
+      const row = root.querySelector(`[data-row="${CSS.escape(k)}"]`);
+      if (row) row.outerHTML = rateRow(k, +row.dataset.kcal);
+      const prog = root.querySelector('#progress');
+      if (prog) prog.innerHTML = progressInner();
+      if (ratedCount() === keys.length && before < keys.length) {
+        burst(prog);
+        showToast({ tone: 'good', html: `<b>All rated</b> · scores updated · today ${scoreFor(appToday()).final.toFixed(1)}` });
+      }
       return;
     }
     if (e.target.closest('[data-act="clear-manual"]')) {
@@ -187,13 +203,6 @@ export function FoodsView() {
         query = e.target.value.trim().toLowerCase();
         applyFilter();
       });
-      bindSliders(root, {
-        onLive: (k, v, el) => {
-          const row = el.closest('[data-row]');
-          row.querySelector('.score-btn').innerHTML = scoreBadge(v);
-        },
-        onCommit: (k, v) => rescore(k, v),
-      });
       render();
     },
     refresh: () => render(),
@@ -204,7 +213,7 @@ export function FoodsView() {
     const all = Object.keys(state.foods);
     const byName = (a, b) => state.foods[a].name.localeCompare(state.foods[b].name);
     if (foodSort === 'kcal') all.sort((a, b) => (stats[b]?.kcal || 0) - (stats[a]?.kcal || 0) || byName(a, b));
-    else if (foodSort === 'score') all.sort((a, b) => (state.foods[b].score ?? -1) - (state.foods[a].score ?? -1) || byName(a, b));
+    else if (foodSort === 'rating') all.sort((a, b) => (state.foods[b].score ?? -1) - (state.foods[a].score ?? -1) || byName(a, b));
     else all.sort(byName);
     const unrated = all.filter((k) => state.foods[k].score == null).length;
     const seg = (attr, id, cur, label) => `<button class="seg-btn${cur === id ? ' on' : ''}" data-${attr}="${id}">${label}</button>`;
@@ -217,13 +226,13 @@ export function FoodsView() {
         ${all.length ? `
         <div class="search">${ICONS.search}<input id="food-search" type="search" placeholder="Search foods" value="${esc(query)}" autocomplete="off"></div>
         <div class="seg wide">${seg('filter', 'all', foodFilter, `All ${all.length}`)}${seg('filter', 'unrated', foodFilter, `Unrated ${unrated}`)}</div>
-        <div class="sort-row"><span class="muted small">Sort</span><div class="seg">${seg('sort', 'name', foodSort, 'A–Z')}${seg('sort', 'kcal', foodSort, 'Calories')}${seg('sort', 'score', foodSort, 'Score')}</div></div>
+        <div class="sort-row"><span class="muted small">Sort</span><div class="seg">${seg('sort', 'name', foodSort, 'A–Z')}${seg('sort', 'kcal', foodSort, 'Calories')}${seg('sort', 'rating', foodSort, 'Rating')}</div></div>
         <div class="card list" id="food-list">
           ${all.map((k) => row(k, stats[k])).join('')}
           <div class="list-empty muted small" hidden>No foods match.</div>
         </div>
-        <p class="foot-note">Each score is the % of that food’s calories that count as healthy. Tap a food to change it; every day it appears on is rescored instantly.</p>`
-        : `<div class="card empty-state">${ICONS.food}<div><b>No foods yet</b><div class="muted small">Import your Cronometer Servings export and score each food out of 100 once — it’s remembered from then on.</div></div></div>`}
+        <p class="foot-note">Very bad counts a food’s calories 0% healthy, Bad 25%, OK 50%, Good 75%, Amazing 100%. Tap a food to change its rating; every day it appears on is rescored instantly.</p>`
+        : `<div class="card empty-state">${ICONS.food}<div><b>No foods yet</b><div class="muted small">Import your Cronometer export and rate each food once — it’s remembered from then on.</div></div></div>`}
       </div>`;
     applyFilter();
   }
@@ -233,11 +242,12 @@ export function FoodsView() {
     const meta = st ? `${st.days} day${st.days === 1 ? '' : 's'} · ${fmtNum(st.kcal)} kcal` : 'Not in any imported day';
     const attrs = `data-row="${esc(k)}" data-group="${f.score == null ? 'unrated' : 'rated'}" data-name="${esc(f.name.toLowerCase())}"`;
     if (f.score == null) {
-      return sliderRow(k, Math.round(st?.kcal || 0), meta).replace(`data-row="${esc(k)}"`, attrs);
+      return `<div class="food-row stacked" ${attrs}>
+        <div class="food-main"><div class="food-name">${esc(f.name)}</div><div class="food-meta">${meta}</div></div>${rateButtons(k, null)}</div>`;
     }
     return `<button class="food-row" data-open="${esc(k)}" ${attrs}>
       <span class="food-main"><span class="food-name">${esc(f.name)}</span><span class="food-meta">${meta} · ${f.score}% healthy</span></span>
-      ${scoreBadge(f.score)}
+      ${ratingPill(f.score)}
     </button>`;
   }
 
@@ -266,8 +276,8 @@ export function FoodsView() {
     const name = state.foods[key].name;
     const todayNote = days.includes(today) && after !== before ? ` · today ${before.toFixed(1)} → ${after.toFixed(1)}` : '';
     showToast({
-      tone: rateTone(score),
-      html: `<b>${esc(name)}</b> → ${score == null ? 'not rated' : `${score}/100`} · ${days.length} day${days.length === 1 ? '' : 's'} rescored${todayNote}`,
+      tone: score == null ? 'neutral' : score >= 75 ? 'good' : score <= 25 ? 'warn' : 'neutral',
+      html: `<b>${esc(name)}</b> → ${esc(ratingLabel(score))} · ${days.length} day${days.length === 1 ? '' : 's'} rescored${todayNote}`,
       undo: () => { setFoodScore(key, prev); render(); window.scrollTo(0, y); },
     });
   }
@@ -277,10 +287,12 @@ export function FoodsView() {
     if (f) { foodFilter = f.dataset.filter; render(); return; }
     const s = e.target.closest('[data-sort]');
     if (s) { foodSort = s.dataset.sort; render(); return; }
-    const t = e.target.closest('[data-type]');
+    const r = e.target.closest('[data-rate]');
+    if (r) { rescore(r.dataset.key, +r.dataset.rate); return; }
     const open = e.target.closest('[data-open]');
-    const k = t?.dataset.type || open?.dataset.open;
-    if (k) scoreSheet(state.foods[k], (v) => rescore(k, v));
+    if (open) {
+      const k = open.dataset.open;
+      rateSheet(state.foods[k], (v) => rescore(k, v));
+    }
   }
 }
-

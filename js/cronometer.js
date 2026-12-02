@@ -72,28 +72,49 @@ function findCol(header, tests) {
   return -1;
 }
 
-export class ImportError extends Error {}
+export class ImportError extends Error {
+  constructor(message, extra = {}) {
+    super(message);
+    Object.assign(this, extra);
+  }
+}
+
+// Ways a calories column might be labelled, most specific first.
+const KCAL_TESTS = [/^energy\s*\(kcal\)$/i, /energy.*kcal/i, /^calories\b/i, /\bkcal\b/i, /calorie/i, /^energy$/i, /^cals?\b/i];
+const KJ_TESTS = [/energy.*\(?kj\)?/i, /\bkj\b/i, /kilojoule/i];
 
 /**
- * Returns { days: { 'YYYY-MM-DD': { [foodKey]: { name, kcal, n } } }, entries, skipped }
+ * Returns { days: { 'YYYY-MM-DD': { [foodKey]: { name, kcal, n } } }, entries, skipped, kcalColumn }
+ * opts.kcalColumn: header text of the calories column, when the user picked it by hand.
+ * Throws ImportError with code 'NO_KCAL' (plus headers + a sample row) if it can't tell which column is calories.
  */
-export function parseServings(text) {
+export function parseServings(text, opts = {}) {
   const { rows, delim } = parseCSV(text);
   if (!rows.length) throw new ImportError('The file is empty.');
 
   const headerIdx = rows.findIndex((r) => r.some((h) => /food\s*name/i.test(h)));
   if (headerIdx === -1) {
-    const looksDaily = rows[0].some((h) => /^date$/i.test(h.trim())) && rows[0].some((h) => /energy/i.test(h));
+    const looksDaily = rows[0].some((h) => /^date$/i.test(h.trim())) && rows[0].some((h) => /energy|calor/i.test(h));
     throw new ImportError(looksDaily
-      ? 'This looks like the Daily Nutrition export. In Cronometer, export “Servings” instead.'
-      : 'Couldn’t find a “Food Name” column. Make sure this is Cronometer’s Servings export.');
+      ? 'This looks like the Daily Nutrition export. In Cronometer, export “Food & Recipe Entries” (Servings) instead.'
+      : `Couldn’t find a “Food Name” column. Columns in this file: ${rows[0].slice(0, 8).map((h) => h.trim()).join(', ')}`);
   }
-  const header = rows[headerIdx].map((h) => h.trim());
+  const header = rows[headerIdx].map((h) => h.replace(/^﻿/, '').trim());
   const cDay = findCol(header, [/^day$/i, /^date$/i, /^day\b/i, /date/i]);
   const cFood = findCol(header, [/^food\s*name$/i, /food\s*name/i]);
-  const cKcal = findCol(header, [/^energy\s*\(kcal\)$/i, /energy.*kcal/i, /^calories/i, /kcal/i, /^energy/i]);
-  if (cDay === -1) throw new ImportError('Couldn’t find a “Day” column in this CSV.');
-  if (cKcal === -1) throw new ImportError('Couldn’t find an “Energy (kcal)” column in this CSV.');
+  if (cDay === -1) throw new ImportError(`Couldn’t find a “Day” column. Columns in this file: ${header.slice(0, 8).join(', ')}`);
+
+  let cKcal = -1, factor = 1;
+  if (opts.kcalColumn) cKcal = header.indexOf(opts.kcalColumn);
+  if (cKcal === -1) cKcal = findCol(header, KCAL_TESTS);
+  if (cKcal === -1) {
+    cKcal = findCol(header, KJ_TESTS);
+    if (cKcal !== -1) factor = 1 / 4.184; // kilojoules -> kcal
+  }
+  if (cKcal === -1) {
+    const sample = rows.slice(headerIdx + 1).find((r) => r.length >= header.length / 2) || [];
+    throw new ImportError('Couldn’t tell which column has the calories.', { code: 'NO_KCAL', headers: header, sample });
+  }
 
   const days = {};
   let entries = 0, skipped = 0;
@@ -101,7 +122,7 @@ export function parseServings(text) {
     const date = normalizeDate(r[cDay]);
     const name = cleanName(r[cFood] ?? '');
     if (!date || !name) { skipped++; continue; }
-    let kcal = parseNumber(r[cKcal], delim);
+    let kcal = parseNumber(r[cKcal], delim) * factor;
     if (!Number.isFinite(kcal) || kcal < 0) kcal = 0;
     const key = foodKey(name);
     const day = (days[date] ||= {});
@@ -111,5 +132,5 @@ export function parseServings(text) {
     entries++;
   }
   if (!entries) throw new ImportError('No food entries were found in this file.');
-  return { days, entries, skipped };
+  return { days, entries, skipped, kcalColumn: header[cKcal] };
 }

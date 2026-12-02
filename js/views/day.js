@@ -1,9 +1,10 @@
 // Today screen / any day's detail screen (same UI; past days are editable).
 import {
-  state, scoreFor, resolveDay, materialize, save, clone, altDefault, settingsDiffer, applySettingsToDay,
+  state, scoreFor, resolveDay, materialize, save, clone, altDefault, settingsDiffer, applySettingsToDay, eatingFor,
 } from '../store.js';
 import { appToday, addDays, fmtDate, fmtClock, fmtDur, clockToInput, inputToClock, relDay } from '../dates.js';
-import { BONUS_CAP } from '../scoring.js';
+import { BONUS_CAP, scoreDay } from '../scoring.js';
+import { EVENT_TYPES, makeEvent, eventText, eventType, hoursText, ALL_DAY } from '../events.js';
 import {
   esc, openSheet, showToast, countUp, burst, haptic, fmtSigned, fmtPts, fmtNum, confirmSheet, ICONS, tween,
   isIOS, isStandalone,
@@ -107,6 +108,7 @@ export function DayView(date, isToday) {
       ${isToday ? installCard() + yesterdayCard(today) : ''}
       ${!isToday && !rec ? `<p class="foot-note center">Nothing logged on this day yet. Anything you enter is scored with your current settings.</p>` : ''}
       ${altCards(s)}
+      ${eventsCard(s)}
       <section class="group">
         <h2 class="group-title">Goals</h2>
         ${s.items.map((it) => taskCard(it, s)).join('') || '<p class="foot-note">No goal tasks. Add some under More.</p>'}
@@ -152,6 +154,29 @@ export function DayView(date, isToday) {
       </div></div>`;
   }
 
+  function targetText(it) {
+    const shown = it.task.type === 'eating' ? Math.round(it.target) : num(Math.round(it.target * 10) / 10 >= 10 ? Math.round(it.target) : Math.round(it.target * 10) / 10);
+    return it.adjusted ? `${shown} <s class="was">${num(it.baseTarget)}</s>` : `${shown}`;
+  }
+
+  function eventsCard(s) {
+    const evs = s.day.events || [];
+    if (!evs.length) {
+      return `<button class="card add-event" data-act="add-event">
+        <span class="add-event-plus">${ICONS.plus}</span>
+        <span><span class="toggle-title">Special day</span><span class="muted small">Out with family, a concert, a holiday… lowers today’s targets</span></span>
+      </button>`;
+    }
+    return `<div class="card events-card">
+      <div class="toggle-title">Special day</div>
+      <div class="event-chips">
+        ${evs.map((e, i) => `<span class="event-chip">${esc(eventText(e))}<button class="event-x" data-act="remove-event" data-i="${i}" aria-label="Remove ${esc(eventType(e.type).short)}">${ICONS.x}</button></span>`).join('')}
+        <button class="event-chip add" data-act="add-event">${ICONS.plus}Add</button>
+      </div>
+      <div class="muted small">${s.mod.time >= 1 ? 'Whole day: goals are optional (they count only if they help)' : `Targets −${Math.round(Math.min(0.75, s.mod.time) * 100)}%`}${s.mod.time >= 0.5 && s.mod.time < 1 ? ' · done/not-done tasks optional' : ''}${s.mod.eat ? ` · eating target −${s.mod.eat} pts` : ''}${s.mod.bed ? ` · bedtime +${fmtDur(s.mod.bed)}` : ''}${s.mod.phone ? ` · phone +${fmtDur(s.mod.phone)}` : ''}</div>
+    </div>`;
+  }
+
   function altCards(s) {
     return s.day.tasks.filter((t) => t.schedule === 'alternate').map((t) => {
       const on = s.day.alt[t.id] !== false;
@@ -168,7 +193,7 @@ export function DayView(date, isToday) {
 
   function bar(it) {
     const main = Math.min(1, it.c) * TARGET_AT;
-    const bonus = it.c > 1 ? ((it.credit - 1) / BONUS_CAP) * (100 - TARGET_AT) : 0;
+    const bonus = it.c > 1 ? ((it.progressCredit - 1) / BONUS_CAP) * (100 - TARGET_AT) : 0;
     return `<div class="bar${it.met ? ' is-met' : ''}" aria-hidden="true">
       <div class="bar-zone" style="left:${TARGET_AT}%"></div>
       <div class="bar-fill" data-bar="${esc(it.id)}-m" data-w="${main.toFixed(2)}%"></div>
@@ -178,6 +203,7 @@ export function DayView(date, isToday) {
   }
 
   function pts(it) {
+    if (!it.active && it.excused) return '<div class="task-pts"><span>optional · counts only if it helps</span></div>';
     const bonusPct = it.c > 1 ? Math.round((it.credit - 1) * 100) : 0;
     return `<div class="task-pts">${bonusPct ? `<span class="bonus-tag">+${bonusPct}% bonus</span>` : ''}<span><b>${it.points.toFixed(1)}</b>/${it.max.toFixed(1)} pts</span></div>`;
   }
@@ -191,8 +217,8 @@ export function DayView(date, isToday) {
 
   function taskCard(it, s) {
     const t = it.task;
-    const title = `<div class="task-title">${esc(t.name)}<span class="wchip" title="Weight = priority × difficulty">×${it.weight}</span></div>`;
-    if (!it.active) {
+    const title = `<div class="task-title">${esc(t.name)}${it.excused ? '<span class="opt-chip">Optional today</span>' : `<span class="wchip" title="Weight = priority × difficulty">×${it.weight}</span>`}</div>`;
+    if (!it.active && !it.excused) {
       return `<div class="card task is-rest" data-task="${esc(t.id)}">
         <div class="task-head"><div class="task-title">${esc(t.name)}</div><span class="rest-pill">Rest day · not scored</span></div></div>`;
     }
@@ -212,7 +238,7 @@ export function DayView(date, isToday) {
     return `<div class="card task" data-task="${esc(t.id)}">
       <div class="task-head">${title}
         <button class="task-value" data-act="edit" data-id="${esc(t.id)}" aria-label="Edit ${esc(t.name)}">
-          <strong>${it.logged ? num(it.actual) : '0'}</strong><span>/ ${num(t.target)} ${esc(unit)}</span></button>
+          <strong>${it.logged ? num(it.actual) : '0'}</strong><span>/ ${targetText(it)} ${esc(unit)}</span></button>
       </div>
       ${bar(it)}
       <div class="task-foot">
@@ -232,7 +258,7 @@ export function DayView(date, isToday) {
     return `<div class="card task" data-task="${esc(t.id)}">
       <div class="task-head">${title}
         <button class="task-value" data-act="eat-manual" aria-label="Enter calories">
-          <strong>${it.logged ? Math.round(it.actual) : 0}%</strong><span>/ ${num(t.target)}%</span></button>
+          <strong>${it.logged ? Math.round(it.actual) : 0}%</strong><span>/ ${targetText(it)}%</span></button>
       </div>
       ${bar(it)}
       ${total > 0 ? `<div class="split" aria-hidden="true">${seg(e.h, 'k-h')}${seg(e.u, 'k-u')}${seg(e.untaggedKcal, 'k-n')}</div>` : ''}
@@ -255,7 +281,7 @@ export function DayView(date, isToday) {
 
   function bedCard(s) {
     const d = s.day;
-    let meta = `Goal ${fmtClock(d.bedtimeGoal)}`, p = '';
+    let meta = `Goal ${fmtClock(s.bedGoalEff)}${s.mod.bed > 0 ? ` (+${fmtDur(s.mod.bed)} special day)` : ''}`, p = '';
     if (d.bed != null) {
       const off = s.bedOffset;
       meta += off > 0 ? ` · ${fmtDur(off)} late` : off < 0 ? ` · ${fmtDur(-off)} early` : ' · on time';
@@ -273,15 +299,16 @@ export function DayView(date, isToday) {
 
   function phoneCard(s) {
     const d = s.day;
-    let meta = `Allowance ${fmtDur(d.phoneAllowance)}`, p = '', barHtml = '';
+    const allow = s.phoneAllowanceEff;
+    let meta = `Allowance ${fmtDur(allow)}${s.mod.phone > 0 ? ` (+${fmtDur(s.mod.phone)})` : ''}`, p = '', barHtml = '';
     if (d.phone != null) {
       const over = s.phoneOver;
       meta += over > 0 ? ` · ${fmtDur(over)} over` : ' · within allowance';
       p = `<span class="habit-pts ${s.phonePenalty > 0.049 ? 'neg' : ''}">${fmtPts(-s.phonePenalty)}</span>`;
-      const max = d.phoneAllowance + 240;
-      const a = (d.phoneAllowance / max) * 100;
-      const within = (Math.min(d.phone, d.phoneAllowance) / max) * 100;
-      const ov = (Math.max(0, Math.min(d.phone, max) - d.phoneAllowance) / max) * 100;
+      const max = allow + 240;
+      const a = (allow / max) * 100;
+      const within = (Math.min(d.phone, allow) / max) * 100;
+      const ov = (Math.max(0, Math.min(d.phone, max) - allow) / max) * 100;
       barHtml = `<div class="bar thin" aria-hidden="true">
         <div class="bar-fill" data-bar="phone-m" data-w="${within.toFixed(2)}%"></div>
         <div class="bar-over" style="left:${a}%" data-bar="phone-o" data-w="${ov.toFixed(2)}%"></div>
@@ -301,7 +328,7 @@ export function DayView(date, isToday) {
     const t = it.task;
     if (t.type === 'check') return it.actual ? 'Done' : 'Not done';
     if (t.type === 'eating') return it.logged ? `${Math.round(it.actual)}% healthy` : 'No calories';
-    return `${num(it.actual)} / ${num(t.target)} ${unitOf(t)}`;
+    return `${num(it.actual)} / ${num(Math.round(it.target))} ${unitOf(t)}`;
   }
 
   function breakdown(s) {
@@ -309,8 +336,12 @@ export function DayView(date, isToday) {
       <span class="bd-name">${esc(name)}</span><span class="bd-detail">${esc(detail)}</span>
       <span class="bd-val">${val}${sub ? `<small>${sub}</small>` : ''}</span></div>`;
     const rows = s.items.map((it) => (it.active
-      ? row(it.task.name, detailOf(it), it.points > 0.049 ? `+${it.points.toFixed(1)}` : '0.0', it.points > 0.049 ? 'pos' : '', `of ${it.max.toFixed(1)}`)
-      : row(it.task.name, 'Rest day', '—', 'muted')));
+      ? row(it.task.name, `${detailOf(it)}${it.excused ? ' · optional' : ''}`, it.points > 0.049 ? `+${it.points.toFixed(1)}` : '0.0', it.points > 0.049 ? 'pos' : '', `of ${it.max.toFixed(1)}`)
+      : row(it.task.name, it.excused ? 'Optional · not counted' : 'Rest day', '—', 'muted')));
+    if (s.mod.count) {
+      const evs = s.day.events.map((e) => eventText(e)).join(' + ');
+      rows.unshift(`<div class="bd-note">Adjusted for ${esc(evs)}${s.mod.time > 0 && s.mod.time < 1 ? ` · targets −${Math.round(Math.min(0.75, s.mod.time) * 100)}%` : ''}</div>`);
+    }
     rows.push(`<div class="bd-row sub"><span class="bd-name">Goals subtotal</span><span class="bd-detail"></span><span class="bd-val">${s.base.toFixed(1)}</span></div>`);
     const d = s.day;
     if (d.bed == null) rows.push(row('Bedtime', 'Not logged', '0.0', 'muted'));
@@ -374,7 +405,7 @@ export function DayView(date, isToday) {
   function numberLabel(id) {
     return (a) => {
       const it = itemOf(a, id);
-      return `${it.task.name} ${num(it.actual)}/${num(it.task.target)} ${unitOf(it.task)}`;
+      return `${it.task.name} ${num(it.actual)}/${num(Math.round(it.target))} ${unitOf(it.task)}`;
     };
   }
 
@@ -414,6 +445,14 @@ export function DayView(date, isToday) {
       case 'import': startImport(); break;
       case 'bed': editBed(b.dataset.date || date); break;
       case 'phone': editPhone(b.dataset.date || date); break;
+      case 'add-event': addEvent(); break;
+      case 'remove-event': {
+        const i = Number(b.dataset.i);
+        const ev = resolveDay(date).events[i];
+        if (!ev) break;
+        commit(date, (rec) => { rec.events = (rec.events || []).filter((_, j) => j !== i); }, () => `Removed ${eventText(ev)}`);
+        break;
+      }
       case 'dismiss':
         state.meta.dismissed[b.dataset.key] = true;
         save();
@@ -440,6 +479,66 @@ export function DayView(date, isToday) {
   }
 
   /* ---------------- sheets ---------------- */
+
+  function addEvent() {
+    let type = null, hours = null;
+    const HOURS = [1, 2, 3, 4, 5, 6, 8, 10, 12, ALL_DAY];
+    openSheet({
+      title: 'Special day',
+      className: 'sheet-event',
+      html: `<div id="ev-body"></div>`,
+      onMount(el, close) {
+        const body = el.querySelector('#ev-body');
+        const preview = () => {
+          const d = resolveDay(date);
+          const before = scoreFor(date);
+          const withEv = { ...d, events: [...(d.events || []), makeEvent(type, hours)] };
+          const after = scoreDay(withEv, eatingFor(date, d));
+          const lines = [];
+          for (const it of after.items) {
+            const was = before.items.find((x) => x.id === it.id);
+            if (!was?.active) continue;
+            if (it.excused) lines.push(`${esc(it.task.name)}: <b>optional</b> (counts only if it helps)`);
+            else if (it.adjusted && Math.round(it.target) !== Math.round(was.target)) {
+              lines.push(`${esc(it.task.name)}: ${num(Math.round(was.target))} → <b>${num(Math.round(it.target))}</b>${it.task.type === 'eating' ? '%' : ` ${unitOf(it.task)}`}`);
+            }
+          }
+          if (after.bedGoalEff !== before.bedGoalEff) lines.push(`Bedtime goal: ${fmtClock(before.bedGoalEff)} → <b>${fmtClock(after.bedGoalEff)}</b>`);
+          if (after.phoneAllowanceEff !== before.phoneAllowanceEff) lines.push(`Phone allowance: ${fmtDur(before.phoneAllowanceEff)} → <b>${fmtDur(after.phoneAllowanceEff)}</b>`);
+          const delta = after.final - before.final;
+          return `<div class="ev-preview">${lines.map((l) => `<div>${l}</div>`).join('') || '<div class="muted">No change to today’s targets.</div>'}
+            <div class="ev-score">Score now ${before.final.toFixed(1)} → <b>${after.final.toFixed(1)}</b> <span class="muted">(${fmtSigned(delta)})</span></div></div>`;
+        };
+        const draw = () => {
+          if (!type) {
+            body.innerHTML = `<p class="sheet-sub">What happened? Time away lowers today’s targets; each kind of day also adds its own leeway.</p>
+              <div class="ev-types">${EVENT_TYPES.map((t) => `<button class="ev-type" data-type="${t.id}"><span class="ev-emoji">${t.emoji}</span><span>${esc(t.label)}</span>${ICONS.chevR}</button>`).join('')}</div>`;
+            return;
+          }
+          const t = eventType(type);
+          body.innerHTML = `<button class="linklike ev-back" data-back>${ICONS.chevL}<span>All kinds</span></button>
+            <div class="ev-title"><span class="ev-emoji">${t.emoji}</span>${esc(t.label)}</div>
+            <div class="picker-label">How long?</div>
+            <div class="chip-grid five">${HOURS.map((h) => `<button class="chip${h === hours ? ' on' : ''}" data-h="${h}">${h >= ALL_DAY ? 'All day' : `${h} h`}</button>`).join('')}</div>
+            ${preview()}
+            <div class="sheet-actions"><button class="btn ghost" data-close>Cancel</button><button class="btn primary" data-save>Add</button></div>`;
+        };
+        draw();
+        el.addEventListener('click', (e) => {
+          const tb = e.target.closest('[data-type]');
+          if (tb) { type = tb.dataset.type; hours = eventType(type).hours; draw(); return; }
+          if (e.target.closest('[data-back]')) { type = null; draw(); return; }
+          const hb = e.target.closest('[data-h]');
+          if (hb) { hours = Number(hb.dataset.h); draw(); return; }
+          if (e.target.closest('[data-save]')) {
+            const ev = makeEvent(type, hours);
+            close();
+            commit(date, (rec) => { rec.events = [...(rec.events || []), ev]; }, () => eventText(ev));
+          }
+        });
+      },
+    });
+  }
 
   function editNumber(id) {
     const day = resolveDay(date);

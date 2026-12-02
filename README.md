@@ -31,15 +31,36 @@ To try it on a computer first, run `python3 -m http.server 8080` in this folder 
 
 1. On cronometer.com, open **Export Data** in your account settings. Pick a date range and export the **Servings** file ("Food & Recipe Entries", `servings.csv`). Menu names can vary slightly between Cronometer versions.
 2. Save the CSV to Files. In the app, tap **Import from Cronometer** on the eating card, or under More, and choose the file.
-3. Score each new food **out of 100**. Tap the bar where you want it, drag to adjust, or tap the number to type an exact score. Foods you've scored before keep their score automatically.
+3. Rate each new food **Very bad, Bad, OK, Good or Amazing**. Foods you've rated before keep their rating automatically.
+
+If the app can't tell which column holds calories, for example because the file uses an unexpected label or kilojoules, it asks you to tap the right column once and remembers it for later imports.
 
 Notes on how imports behave:
 
-- **The score is the % of the food's calories that count as healthy**, and the rest counts as unhealthy. For example, 400 kcal of a 70/100 food adds 280 healthy and 120 unhealthy. The day's healthy % is computed from these totals.
-- Unscored foods count toward neither side until you score them. The day shows a reminder while any remain.
+- **The rating sets how much of the food's calories count as healthy:** Very bad 0%, Bad 25%, OK 50%, Good 75%, Amazing 100%. The rest counts as unhealthy. For example, 400 kcal of a Good food adds 300 healthy and 100 unhealthy. The day's healthy % is computed from these totals.
+- Unrated foods count toward neither side until you rate them. The day shows a reminder while any remain.
 - Re-importing dates you've already imported **replaces** those days' food data, so nothing is double-counted.
-- **More → My foods** lists every food with its score. Tap one to change it, and every day it appears on is rescored. You can sort by name, calories or score.
+- **More → My foods** lists every food with its rating. Tap one to change it, and every day it appears on is rescored. You can sort by name, calories or rating.
 - Manual healthy/unhealthy calories are still available. They are *added on top of* any imported data for that day.
+
+## Special days
+
+Tap **+ Special day** on any day when life gets in the way. Pick what happened and how long it lasted, and the app previews exactly what changes before you save.
+
+- **Time away lowers that day's targets in proportion.** The app assumes a 16-hour waking day, so 4 hours out means targets drop 25%. Targets never drop below 25% of normal.
+- **Long or all-day events make tasks optional.** Out 8 hours or more makes done/not-done tasks (like Workout) optional. A full day (Holiday, Sick day) makes the timed goals optional too. Optional tasks count only when doing them raises your score, so **a special day can never lower your score**. A test checks this on 500 random days.
+- **Each kind of day adds its own leeway:**
+
+| Kind | Eating target | Bedtime goal | Phone allowance |
+|---|---|---|---|
+| Out with partner, family or friends | −10 points | +15 min per hour, up to +1 h 30 | — |
+| Concert or show | −5 points | +30 min per hour, up to +2 h 30 | +15 min per hour, up to +1 h |
+| Shopping day | −10 points | — | +10 min per hour, up to +45 min |
+| Holiday | −20 points | +1 h | +1 h |
+| Sick day | −15 points | — | +2 h |
+| Something else | — | +15 min per hour, up to +1 h | — |
+
+Several events on one day add their time together (capped at a full day), and the largest leeway applies. Each special day stores its adjustments with that day, so tuning these numbers later won't change days you've already logged.
 
 ## Backups
 

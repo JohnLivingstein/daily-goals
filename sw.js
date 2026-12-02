@@ -1,10 +1,10 @@
 // Offline support: precache the app shell, serve from cache, refresh in the background.
 // Bump VERSION when you deploy changes so old caches are cleaned up.
-const VERSION = 'v5';
+const VERSION = 'v6';
 const CACHE = `daily-goals-${VERSION}`;
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/main.js', 'js/version.js', 'js/update.js', 'js/rate.js', 'js/store.js', 'js/dates.js', 'js/scoring.js', 'js/cronometer.js', 'js/ui.js', 'js/charts.js',
+  'js/main.js', 'js/version.js', 'js/update.js', 'js/rate.js', 'js/events.js', 'js/store.js', 'js/dates.js', 'js/scoring.js', 'js/cronometer.js', 'js/ui.js', 'js/charts.js',
   'js/views/day.js', 'js/views/history.js', 'js/views/trends.js', 'js/views/settings.js', 'js/views/foods.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
 ];

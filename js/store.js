@@ -69,6 +69,7 @@ function normalize(s) {
     d.bed ??= null;
     d.phone ??= null;
     d.manual ??= null;
+    d.events = Array.isArray(d.events) ? d.events.filter((e) => e && typeof e.type === 'string' && e.eff && typeof e.eff === 'object') : [];
   }
   for (const [k, l] of Object.entries(out.foodLog)) {
     if (!isKey(k) || !l || !Array.isArray(l.items)) delete out.foodLog[k];
@@ -168,7 +169,7 @@ export async function flush(force = false) {
 
 /* ---------------- days ---------------- */
 
-const blankDay = () => ({ tasks: [], bedtimeGoal: 1320, phoneAllowance: 150, phoneMult: 1, bedMult: 1, alt: {}, vals: {}, manual: null, bed: null, phone: null });
+const blankDay = () => ({ tasks: [], bedtimeGoal: 1320, phoneAllowance: 150, phoneMult: 1, bedMult: 1, alt: {}, vals: {}, manual: null, bed: null, phone: null, events: [] });
 
 // Default for an every-other-day task: alternate from the most recent day
 // that has an explicit value. No history -> it's an "on" day.

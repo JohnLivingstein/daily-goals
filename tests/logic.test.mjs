@@ -132,3 +132,20 @@ test('habit weights scale the phone/bedtime penalties and the early bonus', () =
   assert.equal(S.scoreDay(day, eat).final, 8.1); // ×1: the original worked example
   assert.equal(S.scoreDay({ ...day, phoneMult: 2, bedMult: 2 }, eat).final, 7.2); // 9.0 − 1.2 − 0.6
 });
+
+test('cronometer: other calorie column labels, kJ conversion, and unknown layouts', () => {
+  const a = C.parseServings('Day,Time,Group,Food Name,Amount,Calories,Protein (g)\n2026-12-01,,Lunch,Rice,1 cup,206,4\n');
+  assert.equal(a.days['2026-12-01'].rice.kcal, 206);
+  assert.equal(a.kcalColumn, 'Calories');
+  const b = C.parseServings('Day,Food Name,Energy (kJ)\n2026-12-01,Rice,862\n');
+  near(b.days['2026-12-01'].rice.kcal, 206, 0.1);
+  // a layout it can't recognise -> asks which column, with the headers and a sample row
+  const csv = 'Day,Time,Group,Food Name,Amount,Fuel,Protein (g)\n2026-12-01,08:00,Breakfast,Oats,1 cup,307,10\n';
+  let err;
+  try { C.parseServings(csv); } catch (e) { err = e; }
+  assert.equal(err.code, 'NO_KCAL');
+  assert.deepEqual(err.headers, ['Day', 'Time', 'Group', 'Food Name', 'Amount', 'Fuel', 'Protein (g)']);
+  assert.equal(err.sample[5], '307');
+  const c = C.parseServings(csv, { kcalColumn: 'Fuel' });
+  assert.equal(c.days['2026-12-01'].oats.kcal, 307);
+});

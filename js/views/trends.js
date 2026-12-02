@@ -1,7 +1,7 @@
 // Trends: score over time, each task vs target, phone & bedtime vs limits.
-import { state, scoreFor, eatingFor } from '../store.js';
+import { state, scoreFor } from '../store.js';
 import { appToday, addDays, fmtDate, fmtClock, fmtDur } from '../dates.js';
-import { taskProgress, bedRel } from '../scoring.js';
+import { bedRel } from '../scoring.js';
 import { esc } from '../ui.js';
 import { timeChart, dataTable, niceMax } from '../charts.js';
 
@@ -70,13 +70,11 @@ export function TrendsView() {
 
     tasks.forEach((t, ti) => {
       const id = `c-task-${ti}`;
+      // Use the day's own scoring so special-day adjustments (smaller targets, excused tasks) match the Today screen.
       const rows = dates.map((d, i) => {
-        const rec = recs[i];
-        const snap = rec?.tasks.find((x) => x.id === t.id);
-        if (!snap) return null;
-        const rest = snap.schedule === 'alternate' && rec.alt?.[t.id] === false;
-        const p = taskProgress(snap, rec.vals?.[t.id], snap.type === 'eating' ? eatingFor(d, rec) : null);
-        return { rest, logged: p.logged, actual: p.actual, target: snap.target, met: !rest && p.c >= 1 - 1e-9, type: snap.type };
+        const it = scores[i]?.items.find((x) => x.id === t.id);
+        if (!it) return null;
+        return { rest: !it.active, excused: it.excused, logged: it.logged, actual: it.actual, target: it.target, met: it.met, type: it.task.type };
       });
       const active = rows.filter((r) => r && !r.rest);
       const hit = active.filter((r) => r.met).length;
@@ -98,7 +96,7 @@ export function TrendsView() {
           : `<div class="legend"><span><i class="lg-bar"></i>${t.type === 'eating' ? 'Healthy %' : 'Actual'}</span><span><i class="lg-line"></i>Target</span>${t.type !== 'eating' ? '<span><i class="lg-bar bonus"></i>Above target</span>' : ''}</div>`}
         ${dataTable(['Day', t.type === 'eating' ? 'Healthy %' : 'Actual', 'Target'], dates.map((d, i) => {
           const r = rows[i];
-          const a = !r ? '—' : r.rest ? 'Rest day' : t.type === 'check' ? (r.actual ? 'Done' : 'Missed') : t.type === 'eating' ? (r.logged ? `${Math.round(r.actual)}%` : '—') : n1(r.actual);
+          const a = !r ? '—' : r.rest ? (r.excused ? 'Excused' : 'Rest day') : t.type === 'check' ? (r.actual ? 'Done' : 'Missed') : t.type === 'eating' ? (r.logged ? `${Math.round(r.actual)}%` : '—') : n1(r.actual);
           return [fmtDate(d, 'short'), a, !r || r.rest ? '—' : t.type === 'check' ? 'Done' : `${n1(r.target)}${t.type === 'eating' ? '%' : ''}`];
         }).reverse())}
       </div>`;
@@ -109,7 +107,7 @@ export function TrendsView() {
           const r = rows[i];
           const head = `<b>${esc(fmtDate(dates[i], 'short'))}</b><br>`;
           if (!r) return `${head}Not logged`;
-          if (r.rest) return `${head}Rest day`;
+          if (r.rest) return `${head}${r.excused ? 'Excused (special day)' : 'Rest day'}`;
           if (t.type === 'check') return `${head}${r.actual ? 'Done ✓' : 'Missed'}`;
           if (t.type === 'eating') return `${head}${r.logged ? `${Math.round(r.actual)}% healthy` : 'No calories'} · target ${n1(r.target)}%`;
           return `${head}${n1(r.actual)} / ${n1(r.target)} ${esc(unit)}`;
@@ -139,15 +137,15 @@ export function TrendsView() {
 
     // Habits
     const phone = recs.map((r) => (r?.phone != null ? r.phone / 60 : null));
-    const allow = recs.map((r) => (r ? r.phoneAllowance / 60 : null));
+    const allow = scores.map((s) => (s ? s.phoneAllowanceEff / 60 : null));
     const phoneDays = phone.filter((v) => v != null);
-    const overDays = recs.filter((r) => r?.phone != null && r.phone > r.phoneAllowance).length;
+    const overDays = recs.filter((r, i) => r?.phone != null && r.phone > scores[i].phoneAllowanceEff).length;
     const phoneTop = niceMax(Math.max(4, ...phoneDays, ...allow.filter((v) => v != null).map((v) => v * 1.4)));
 
     const bed = recs.map((r) => (r?.bed != null ? bedRel(r.bed) : null));
-    const goal = recs.map((r) => (r ? bedRel(r.bedtimeGoal) : null));
+    const goal = scores.map((s) => (s ? bedRel(s.bedGoalEff) : null));
     const bedDays = bed.filter((v) => v != null);
-    const lateDays = recs.filter((r) => r?.bed != null && bedRel(r.bed) > bedRel(r.bedtimeGoal)).length;
+    const lateDays = recs.filter((r, i) => r?.bed != null && bedRel(r.bed) > bedRel(scores[i].bedGoalEff)).length;
     const goalNow = bedRel(state.settings.bedtimeGoal);
     const allBed = [...bedDays, ...goal.filter((v) => v != null), goalNow];
     const bMin = Math.floor((Math.min(...allBed) - 60) / 60) * 60;
@@ -168,7 +166,7 @@ export function TrendsView() {
           <div class="chart-sub">${bedDays.length ? `Avg ${fmtClock(avgBed)} · late ${lateDays} of ${bedDays.length} nights` : 'No data in this range'}</div>
           <div class="chart-slot" id="c-bed"></div>
           <div class="legend"><span><i class="lg-dot done"></i>Bedtime</span><span><i class="lg-line"></i>Goal</span><span class="muted">higher = later</span></div>
-          ${dataTable(['Day', 'Bedtime', 'Goal'], dates.map((d, i) => [fmtDate(d, 'short'), recs[i]?.bed == null ? '—' : fmtClock(recs[i].bed), recs[i] ? fmtClock(recs[i].bedtimeGoal) : '—']).reverse())}
+          ${dataTable(['Day', 'Bedtime', 'Goal'], dates.map((d, i) => [fmtDate(d, 'short'), recs[i]?.bed == null ? '—' : fmtClock(recs[i].bed), scores[i] ? fmtClock(scores[i].bedGoalEff) : '—']).reverse())}
         </div>
       </section>
     </div>`;
@@ -185,7 +183,7 @@ export function TrendsView() {
       tooltip: (i) => {
         const r = recs[i];
         if (r?.bed == null) return `<b>${esc(fmtDate(dates[i], 'short'))}</b><br>Not logged`;
-        const off = bedRel(r.bed) - bedRel(r.bedtimeGoal);
+        const off = bedRel(r.bed) - bedRel(scores[i].bedGoalEff);
         return `<b>${esc(fmtDate(dates[i], 'short'))}</b><br>${fmtClock(r.bed)} · ${off > 0 ? `${fmtDur(off)} late` : off < 0 ? `${fmtDur(-off)} early` : 'on time'}`;
       },
     }));
