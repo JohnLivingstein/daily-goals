@@ -128,3 +128,17 @@ test('habit weights: past days keep ×1, today and new days use the setting', as
   assert.equal(St.materialize('2026-11-25').phoneMult, 3);
   assert.ok(St.settingsDiffer(St.state.days['2026-11-20']));
 });
+
+test('items mode: each logged item counts equally, weighted by its rating', () => {
+  St.state.foods = { apple: { name: 'Apple', score: 100 }, cookie: { name: 'Cookie', score: 0 }, dip: { name: 'Dip', score: 50 } };
+  St.state.foodLog = { '2026-11-29': { unit: 'items', items: [['apple', 0, 2], ['cookie', 0, 1], ['dip', 0, 1]] } };
+  St.state.days['2026-11-29'] = { ...St.materialize('2026-11-29'), manual: { h: 500, u: 0 } };
+  const e = St.scoreFor('2026-11-29').eating;
+  assert.equal(e.unit, 'items');
+  assert.equal(e.h, 2.5); // 2 apples + half a dip
+  assert.equal(e.u, 1.5); // 1 cookie + half a dip
+  assert.equal(e.manualIgnored, true); // calories can't be mixed with item counts
+  const it = St.scoreFor('2026-11-29').items.find((i) => i.id === 'eating');
+  assert.equal(Math.round(it.actual), 63);
+  assert.equal(St.foodStats().apple.items, 2);
+});

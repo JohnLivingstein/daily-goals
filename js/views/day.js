@@ -253,8 +253,14 @@ export function DayView(date, isToday) {
     const total = e.h + e.u + e.untaggedKcal;
     const seg = (v, cls) => (v > 0 ? `<i class="${cls}" style="flex:${v}"></i>` : '');
     const n = e.untagged.length;
-    const source = [e.imported ? `Cronometer · ${e.foodCount} food${e.foodCount === 1 ? '' : 's'}` : '', e.hasManual ? `manual +${fmtNum(e.manualH)} / +${fmtNum(e.manualU)}` : '']
-      .filter(Boolean).join(' · ');
+    const byItems = e.unit === 'items';
+    const q = (v) => (byItems ? String(Math.round(v * 10) / 10) : fmtNum(v)); // items can be fractional (a Good item = 0.75 healthy)
+    const unitWord = byItems ? 'items' : 'kcal';
+    const source = [
+      e.imported ? `Cronometer · ${e.foodCount} food${e.foodCount === 1 ? '' : 's'}${byItems ? ' · no calories in file, each item counts equally' : ''}` : '',
+      e.hasManual ? `manual +${fmtNum(e.manualH)} / +${fmtNum(e.manualU)}` : '',
+      e.manualIgnored ? 'manual calories not combined with item counts' : '',
+    ].filter(Boolean).join(' · ');
     return `<div class="card task" data-task="${esc(t.id)}">
       <div class="task-head">${title}
         <button class="task-value" data-act="eat-manual" aria-label="Enter calories">
@@ -263,12 +269,12 @@ export function DayView(date, isToday) {
       ${bar(it)}
       ${total > 0 ? `<div class="split" aria-hidden="true">${seg(e.h, 'k-h')}${seg(e.u, 'k-u')}${seg(e.untaggedKcal, 'k-n')}</div>` : ''}
       <div class="eat-meta">
-        <span><i class="key k-h"></i>Healthy ${fmtNum(e.h)}</span>
-        <span><i class="key k-u"></i>Unhealthy ${fmtNum(e.u)}${n ? '' : ' kcal'}</span>
-        ${n ? `<span><i class="key k-n"></i>Unrated ${fmtNum(e.untaggedKcal)} kcal</span>` : ''}
+        <span><i class="key k-h"></i>Healthy ${q(e.h)}</span>
+        <span><i class="key k-u"></i>Unhealthy ${q(e.u)}${n ? '' : ` ${unitWord}`}</span>
+        ${n ? `<span><i class="key k-n"></i>Unrated ${q(e.untaggedKcal)} ${unitWord}</span>` : ''}
       </div>
       ${source ? `<div class="muted small eat-source">${esc(source)}</div>` : ''}
-      ${n ? `<a class="notice" href="#/review/${date}">${ICONS.alert}<span><b>${n} food${n > 1 ? "s need" : " needs"} rating</b> · ${fmtNum(e.untaggedKcal)} kcal not counted yet</span>${ICONS.chevR}</a>` : ''}
+      ${n ? `<a class="notice" href="#/review/${date}">${ICONS.alert}<span><b>${n} food${n > 1 ? "s need" : " needs"} rating</b> · ${q(e.untaggedKcal)} ${unitWord} not counted yet</span>${ICONS.chevR}</a>` : ''}
       <div class="task-foot">
         <div class="quick">
           <button class="chip" data-act="import">${ICONS.upload}<span>Cronometer</span></button>
@@ -584,7 +590,7 @@ export function DayView(date, isToday) {
     openSheet({
       title: 'Calories',
       html: `<p class="sheet-sub">${e.imported
-        ? `Added on top of Cronometer (${fmtNum(e.importedH)} healthy · ${fmtNum(e.importedU)} unhealthy).`
+        ? (e.unit === 'items' ? 'This day’s Cronometer import has no calories, so manual calories aren’t combined with it.' : `Added on top of Cronometer (${fmtNum(e.importedH)} healthy · ${fmtNum(e.importedU)} unhealthy).`)
         : 'Enter today’s totals, or import from Cronometer.'}</p>
         <label class="field"><span><i class="key k-h"></i>Healthy kcal</span><input id="eh" type="number" inputmode="numeric" min="0" value="${m.h || ''}" placeholder="0"></label>
         <label class="field"><span><i class="key k-u"></i>Unhealthy kcal</span><input id="eu" type="number" inputmode="numeric" min="0" value="${m.u || ''}" placeholder="0"></label>

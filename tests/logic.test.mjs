@@ -149,3 +149,17 @@ test('cronometer: other calorie column labels, kJ conversion, and unknown layout
   const c = C.parseServings(csv, { kcalColumn: 'Fuel' });
   assert.equal(c.days['2026-12-01'].oats.kcal, 307);
 });
+
+test('cronometer: current export without calories imports in "items" mode', () => {
+  const csv = 'Day,Time,Group,Food Name,Amount,Category\n'
+    + '2026-12-01,7:26 PM,"Uncategorized","Apple, Raw","1.00 medium - 3"" dia","Fruits"\n'
+    + '2026-12-01,7:30 PM,"Uncategorized","Cookies, Chocolate Chip","2.00 x 1.0 cookie","Baked Products"\n'
+    + '2026-12-01,9:00 PM,"Uncategorized","Apple, Raw","1.00 medium - 3"" dia","Fruits"\n';
+  const r = C.parseServings(csv);
+  assert.equal(r.unit, 'items');
+  assert.equal(r.kcalColumn, null);
+  assert.equal(r.days['2026-12-01']['apple, raw'].n, 2);
+  assert.equal(r.days['2026-12-01']['cookies, chocolate chip'].n, 1);
+  // a file that does have calories still uses them
+  assert.equal(C.parseServings('Day,Food Name,Energy (kcal)\n2026-12-01,Rice,206\n', { kcalColumn: C.COUNT_ITEMS }).unit, 'kcal');
+});

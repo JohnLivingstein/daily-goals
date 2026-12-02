@@ -79,14 +79,23 @@ export class ImportError extends Error {
   }
 }
 
+// Cronometer's current "Food & Recipe Entries" export has no calories (Day, Time, Group, Food Name,
+// Amount, Category). Those files are imported in "items" mode: each logged item counts equally.
+export const COUNT_ITEMS = '__items__';
+
+// A plain number (not a date, a time or "1.00 cup").
+export const isPlainNumber = (v) => /^-?(\d{1,3}(,\d{3})+|\d+)?([.,]\d+)?$/.test(String(v ?? '').trim()) && /\d/.test(String(v ?? ''));
+
 // Ways a calories column might be labelled, most specific first.
 const KCAL_TESTS = [/^energy\s*\(kcal\)$/i, /energy.*kcal/i, /^calories\b/i, /\bkcal\b/i, /calorie/i, /^energy$/i, /^cals?\b/i];
 const KJ_TESTS = [/energy.*\(?kj\)?/i, /\bkj\b/i, /kilojoule/i];
 
 /**
- * Returns { days: { 'YYYY-MM-DD': { [foodKey]: { name, kcal, n } } }, entries, skipped, kcalColumn }
- * opts.kcalColumn: header text of the calories column, when the user picked it by hand.
- * Throws ImportError with code 'NO_KCAL' (plus headers + a sample row) if it can't tell which column is calories.
+ * Returns { days: { 'YYYY-MM-DD': { [foodKey]: { name, kcal, n } } }, entries, skipped, kcalColumn, unit }
+ * unit: 'kcal' when the file has calories, 'items' when it doesn't (each entry then counts equally).
+ * opts.kcalColumn: header text of the calories column picked by hand, or COUNT_ITEMS.
+ * Throws ImportError with code 'NO_KCAL' (plus headers + a sample row) when there are number columns
+ * but none is clearly calories, so the person can pick one.
  */
 export function parseServings(text, opts = {}) {
   const { rows, delim } = parseCSV(text);
@@ -105,15 +114,18 @@ export function parseServings(text, opts = {}) {
   if (cDay === -1) throw new ImportError(`Couldn’t find a “Day” column. Columns in this file: ${header.slice(0, 8).join(', ')}`);
 
   let cKcal = -1, factor = 1;
-  if (opts.kcalColumn) cKcal = header.indexOf(opts.kcalColumn);
+  if (opts.kcalColumn && opts.kcalColumn !== COUNT_ITEMS) cKcal = header.indexOf(opts.kcalColumn);
   if (cKcal === -1) cKcal = findCol(header, KCAL_TESTS);
   if (cKcal === -1) {
     cKcal = findCol(header, KJ_TESTS);
     if (cKcal !== -1) factor = 1 / 4.184; // kilojoules -> kcal
   }
+  let unit = 'kcal';
   if (cKcal === -1) {
     const sample = rows.slice(headerIdx + 1).find((r) => r.length >= header.length / 2) || [];
-    throw new ImportError('Couldn’t tell which column has the calories.', { code: 'NO_KCAL', headers: header, sample });
+    const numericCols = header.filter((h, i) => h && i !== cDay && isPlainNumber(sample[i]));
+    if (opts.kcalColumn === COUNT_ITEMS || numericCols.length === 0) unit = 'items';
+    else throw new ImportError('Couldn’t tell which column has the calories.', { code: 'NO_KCAL', headers: header, sample });
   }
 
   const days = {};
@@ -122,7 +134,7 @@ export function parseServings(text, opts = {}) {
     const date = normalizeDate(r[cDay]);
     const name = cleanName(r[cFood] ?? '');
     if (!date || !name) { skipped++; continue; }
-    let kcal = parseNumber(r[cKcal], delim) * factor;
+    let kcal = unit === 'items' ? 0 : parseNumber(r[cKcal], delim) * factor;
     if (!Number.isFinite(kcal) || kcal < 0) kcal = 0;
     const key = foodKey(name);
     const day = (days[date] ||= {});
@@ -132,5 +144,5 @@ export function parseServings(text, opts = {}) {
     entries++;
   }
   if (!entries) throw new ImportError('No food entries were found in this file.');
-  return { days, entries, skipped, kcalColumn: header[cKcal] };
+  return { days, entries, skipped, unit, kcalColumn: unit === 'items' ? null : header[cKcal] };
 }

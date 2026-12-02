@@ -222,24 +222,30 @@ export function materialize(date) {
   return rec;
 }
 
+// Imported days are weighed by calories, or — when the Cronometer file had no calories — by
+// item count (each logged item counts equally). Healthy % only needs the ratio, so both work.
 export function eatingFor(date, day) {
   const log = state.foodLog[date];
+  const byItems = log?.unit === 'items';
   let ih = 0, iu = 0, un = 0;
   const untagged = [];
   if (log) {
-    for (const [key, kcal] of log.items) {
+    for (const [key, kcal, n] of log.items) {
+      const amt = byItems ? (n || 1) : kcal;
       const sc = state.foods[key]?.score;
-      if (sc == null) { un += kcal; untagged.push(key); continue; }
-      ih += (kcal * sc) / 100;
-      iu += (kcal * (100 - sc)) / 100;
+      if (sc == null) { un += amt; untagged.push(key); continue; }
+      ih += (amt * sc) / 100;
+      iu += (amt * (100 - sc)) / 100;
     }
   }
-  const mh = Math.max(0, Number(day?.manual?.h) || 0), mu = Math.max(0, Number(day?.manual?.u) || 0);
+  let mh = Math.max(0, Number(day?.manual?.h) || 0), mu = Math.max(0, Number(day?.manual?.u) || 0);
+  const manualIgnored = byItems && (mh > 0 || mu > 0); // calories can't be added to item counts
+  if (byItems) { mh = 0; mu = 0; }
   return {
-    h: ih + mh, u: iu + mu,
+    h: ih + mh, u: iu + mu, unit: byItems ? 'items' : 'kcal',
     importedH: ih, importedU: iu, untaggedKcal: un, untagged,
     imported: !!log, foodCount: log ? log.items.length : 0,
-    manualH: mh, manualU: mu, hasManual: mh > 0 || mu > 0,
+    manualH: mh, manualU: mu, hasManual: mh > 0 || mu > 0, manualIgnored,
   };
 }
 
@@ -294,12 +300,13 @@ export function applyImport(parsed) {
   const dates = Object.keys(parsed.days).sort();
   const replaced = [], created = [], manualOverlap = [];
   const importFoods = new Set(), newFoods = new Set();
+  const unit = parsed.unit === 'items' ? 'items' : 'kcal';
   let kcal = 0;
   for (const date of dates) {
     if (state.foodLog[date]) replaced.push(date);
     const foods = parsed.days[date];
     const items = Object.entries(foods).map(([k, f]) => [k, Math.round(f.kcal * 10) / 10, f.n]);
-    state.foodLog[date] = { items, at: Date.now() };
+    state.foodLog[date] = { items, at: Date.now(), unit };
     for (const [k, f] of Object.entries(foods)) {
       kcal += f.kcal;
       importFoods.add(k);
@@ -316,7 +323,7 @@ export function applyImport(parsed) {
   const summary = {
     at: Date.now(), dates, replaced, created, manualOverlap,
     entries: parsed.entries, foods: importFoods.size, newFoods: [...newFoods],
-    autoTagged: importFoods.size - newFoods.size, kcal,
+    autoTagged: importFoods.size - newFoods.size, kcal, unit,
   };
   state.meta.lastImport = summary;
   save();
@@ -326,10 +333,11 @@ export function applyImport(parsed) {
 export function foodStats() {
   const m = {};
   for (const [date, log] of Object.entries(state.foodLog)) {
-    for (const [k, kcal] of log.items) {
-      const s = (m[k] ||= { days: 0, kcal: 0, last: date, dates: [] });
+    for (const [k, kcal, n] of log.items) {
+      const s = (m[k] ||= { days: 0, kcal: 0, items: 0, last: date, dates: [] });
       s.days++;
-      s.kcal += kcal;
+      if (log.unit !== 'items') s.kcal += kcal;
+      s.items += n || 1;
       s.dates.push(date);
       if (date > s.last) s.last = date;
     }
