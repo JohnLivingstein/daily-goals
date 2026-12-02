@@ -3,9 +3,12 @@
 export const BONUS_CAP = 0.3;   // max +30% credit above target
 export const BONUS_RATE = 1.5;  // how fast the bonus saturates
 
+// Base sizes at weight ×1. Each day stores a weight multiplier for phone and bedtime
+// (day.phoneMult / day.bedMult) that scales these maxima.
 export const PHONE = { max: 2.0, h: 1.5 };   // x in hours over allowance
 export const LATE = { max: 1.5, h: 60 };     // x in minutes after goal
 export const EARLY = { max: 0.5, tau: 30 };  // minutes before goal
+export const DEFAULT_HABIT_MULT = 2;
 
 export const round1 = (x) => Math.round((x + Number.EPSILON) * 10) / 10;
 export const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
@@ -27,9 +30,9 @@ export function sCurve(x, max, h) {
   return (max * x * x) / (x * x + h * h);
 }
 
-export function phonePenalty(phoneMin, allowanceMin) {
+export function phonePenalty(phoneMin, allowanceMin, mult = 1) {
   if (phoneMin == null) return 0;
-  return sCurve((phoneMin - allowanceMin) / 60, PHONE.max, PHONE.h);
+  return sCurve((phoneMin - allowanceMin) / 60, PHONE.max * mult, PHONE.h);
 }
 
 // Bedtimes are clock minutes (0..1439). Anything before noon is treated as
@@ -43,13 +46,13 @@ export function bedOffset(bedClock, goalClock) {
   return bedRel(bedClock) - bedRel(goalClock);
 }
 
-export function latePenalty(lateMin) {
-  return sCurve(lateMin, LATE.max, LATE.h);
+export function latePenalty(lateMin, mult = 1) {
+  return sCurve(lateMin, LATE.max * mult, LATE.h);
 }
 
-export function earlyBonus(earlyMin) {
+export function earlyBonus(earlyMin, mult = 1) {
   if (!(earlyMin > 0)) return 0;
-  return EARLY.max * (1 - Math.exp(-earlyMin / EARLY.tau));
+  return EARLY.max * mult * (1 - Math.exp(-earlyMin / EARLY.tau));
 }
 
 // Progress of a single task. `eating` = { h, u } calories counted for the day.
@@ -80,7 +83,7 @@ export function isActive(task, alt) {
 
 /**
  * Score one day.
- * day: { tasks, alt, vals, bed, phone, bedtimeGoal, phoneAllowance }
+ * day: { tasks, alt, vals, bed, phone, bedtimeGoal, phoneAllowance, phoneMult?, bedMult? }
  * eating: { h, u } — healthy / unhealthy calories (rated imports split by rating, plus manual)
  */
 export function scoreDay(day, eating) {
@@ -106,14 +109,14 @@ export function scoreDay(day, eating) {
   let bedOff = null, bedPenalty = 0, bedBonus = 0;
   if (day.bed != null && day.bedtimeGoal != null) {
     bedOff = bedOffset(day.bed, day.bedtimeGoal);
-    bedPenalty = latePenalty(Math.max(0, bedOff));
-    bedBonus = earlyBonus(Math.max(0, -bedOff));
+    bedPenalty = latePenalty(Math.max(0, bedOff), day.bedMult ?? 1);
+    bedBonus = earlyBonus(Math.max(0, -bedOff), day.bedMult ?? 1);
   }
 
   let phoneOver = null, phonePen = 0;
   if (day.phone != null) {
     phoneOver = day.phone - day.phoneAllowance;
-    phonePen = phonePenalty(day.phone, day.phoneAllowance);
+    phonePen = phonePenalty(day.phone, day.phoneAllowance, day.phoneMult ?? 1);
   }
 
   const raw = base + bedBonus - bedPenalty - phonePen;

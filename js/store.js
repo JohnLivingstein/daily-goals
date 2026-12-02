@@ -2,7 +2,7 @@
 // Everything lives on the device; nothing is sent anywhere.
 
 import { appToday, addDays, isKey } from './dates.js';
-import { scoreDay } from './scoring.js';
+import { scoreDay, DEFAULT_HABIT_MULT } from './scoring.js';
 
 export const APP_ID = 'daily-goals';
 export const SCHEMA = 2; // v2: foods carry a 0–100 score (% healthy) instead of a ✓/✗ tag
@@ -25,7 +25,10 @@ function fresh() {
   return {
     schema: SCHEMA,
     meta: { startDate: appToday(), createdAt: Date.now(), savedAt: 0, lastBackupAt: null, dismissed: {}, lastImport: null },
-    settings: { tasks: clone(DEFAULT_TASKS), bedtimeGoal: 22 * 60, phoneAllowance: 150 },
+    settings: {
+      tasks: clone(DEFAULT_TASKS), bedtimeGoal: 22 * 60, phoneAllowance: 150,
+      phoneMult: DEFAULT_HABIT_MULT, bedMult: DEFAULT_HABIT_MULT, // weight of the phone / bedtime penalties
+    },
     days: {},
     foods: {},
     foodLog: {},
@@ -33,6 +36,7 @@ function fresh() {
 }
 
 const obj = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
+const validMult = (m) => typeof m === 'number' && m > 0 && m <= 10;
 
 function normalize(s) {
   const f = fresh();
@@ -46,6 +50,9 @@ function normalize(s) {
     foodLog: obj(s.foodLog),
   };
   out.meta.dismissed = obj(out.meta.dismissed);
+  const today = appToday();
+  if (!validMult(out.settings.phoneMult)) out.settings.phoneMult = DEFAULT_HABIT_MULT;
+  if (!validMult(out.settings.bedMult)) out.settings.bedMult = DEFAULT_HABIT_MULT;
   if (!isKey(out.meta.startDate)) out.meta.startDate = f.meta.startDate;
   if (!Array.isArray(out.settings.tasks)) out.settings.tasks = clone(DEFAULT_TASKS);
   for (const [k, d] of Object.entries(out.days)) {
@@ -55,6 +62,10 @@ function normalize(s) {
     d.alt = obj(d.alt);
     d.bedtimeGoal ??= out.settings.bedtimeGoal;
     d.phoneAllowance ??= out.settings.phoneAllowance;
+    // Days saved before habit weights existed were scored at ×1: keep them that way.
+    // Today (and any future day) follows the current settings.
+    if (!validMult(d.phoneMult)) d.phoneMult = k >= today ? out.settings.phoneMult : 1;
+    if (!validMult(d.bedMult)) d.bedMult = k >= today ? out.settings.bedMult : 1;
     d.bed ??= null;
     d.phone ??= null;
     d.manual ??= null;
@@ -157,7 +168,7 @@ export async function flush(force = false) {
 
 /* ---------------- days ---------------- */
 
-const blankDay = () => ({ tasks: [], bedtimeGoal: 1320, phoneAllowance: 150, alt: {}, vals: {}, manual: null, bed: null, phone: null });
+const blankDay = () => ({ tasks: [], bedtimeGoal: 1320, phoneAllowance: 150, phoneMult: 1, bedMult: 1, alt: {}, vals: {}, manual: null, bed: null, phone: null });
 
 // Default for an every-other-day task: alternate from the most recent day
 // that has an explicit value. No history -> it's an "on" day.
@@ -177,6 +188,8 @@ export function resolveDay(date) {
     tasks: state.settings.tasks,
     bedtimeGoal: state.settings.bedtimeGoal,
     phoneAllowance: state.settings.phoneAllowance,
+    phoneMult: state.settings.phoneMult,
+    bedMult: state.settings.bedMult,
   };
   const alt = {};
   for (const t of base.tasks) {
@@ -196,6 +209,8 @@ export function materialize(date) {
       tasks: clone(r.tasks),
       bedtimeGoal: r.bedtimeGoal,
       phoneAllowance: r.phoneAllowance,
+      phoneMult: r.phoneMult,
+      bedMult: r.bedMult,
       alt: { ...r.alt },
     };
   } else {
@@ -240,7 +255,8 @@ export const recordDates = () => Object.keys(state.days).sort();
 export function settingsDiffer(rec) {
   const s = state.settings;
   return JSON.stringify(rec.tasks) !== JSON.stringify(s.tasks)
-    || rec.bedtimeGoal !== s.bedtimeGoal || rec.phoneAllowance !== s.phoneAllowance;
+    || rec.bedtimeGoal !== s.bedtimeGoal || rec.phoneAllowance !== s.phoneAllowance
+    || rec.phoneMult !== s.phoneMult || rec.bedMult !== s.bedMult;
 }
 
 // Replace a day's stored settings with the current ones (entries are kept).
@@ -250,6 +266,8 @@ export function applySettingsToDay(date) {
   rec.tasks = clone(state.settings.tasks);
   rec.bedtimeGoal = state.settings.bedtimeGoal;
   rec.phoneAllowance = state.settings.phoneAllowance;
+  rec.phoneMult = state.settings.phoneMult;
+  rec.bedMult = state.settings.bedMult;
   materialize(date);
 }
 

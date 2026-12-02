@@ -3,13 +3,15 @@ import {
   state, save, settingsChanged, newTaskId, unratedKeys, backupPayload, parseBackup, restoreBackup, markBackedUp, recordDates,
 } from '../store.js';
 import { appToday, fmtClock, fmtDur, clockToInput, inputToClock, daysBetween, keyOf } from '../dates.js';
-import { weightOf } from '../scoring.js';
+import { weightOf, phonePenalty, latePenalty, earlyBonus, PHONE, LATE, EARLY } from '../scoring.js';
 import {
   esc, openSheet, showToast, confirmSheet, saveFile, pickFile, readText, ICONS, isIOS, isStandalone,
 } from '../ui.js';
 import { startImport } from './foods.js';
 import { APP_VERSION } from '../version.js';
 import { checkForUpdate } from '../update.js';
+
+const fmtMax = (v) => v.toFixed(1);
 
 const TYPE_LABEL = { minutes: 'Minutes', count: 'Count', check: 'Done / not done', eating: 'Healthy eating' };
 
@@ -68,8 +70,11 @@ export function SettingsView() {
           <h2 class="group-title">Habits that cost points</h2>
           <div class="card list">
             <button class="row-link" data-act="bedgoal">${ICONS.moon}<span>Bedtime goal</span><span class="row-val">${fmtClock(s.bedtimeGoal)}</span></button>
+            <button class="row-link" data-act="weight" data-kind="bed">${ICONS.moon}<span>Bedtime weight</span><span class="row-val">×${s.bedMult} · max −${fmtMax(LATE.max * s.bedMult)}</span></button>
             <button class="row-link" data-act="allowance">${ICONS.phone}<span>Phone allowance</span><span class="row-val">${fmtDur(s.phoneAllowance)}</span></button>
+            <button class="row-link" data-act="weight" data-kind="phone">${ICONS.phone}<span>Phone weight</span><span class="row-val">×${s.phoneMult} · max −${fmtMax(PHONE.max * s.phoneMult)}</span></button>
           </div>
+          <p class="foot-note">Weight scales how much these habits move your day score. Changes apply from today; past days keep the weight they were scored with.</p>
         </section>
 
         <section class="group">
@@ -100,8 +105,8 @@ export function SettingsView() {
             <p><b>Credit per task</b> c = actual ÷ target. Up to the target, credit = c. Past it, a bonus that tops out at +30%: 1.5× → 1.16, 2× → 1.23, 3× → 1.29.</p>
             <p><b>Healthy eating</b> c = healthy % ÷ target %. Each imported food has a score out of 100 that is the % of its calories counted as healthy: 400 kcal of a 70/100 food adds 280 healthy and 120 unhealthy.</p>
             <p><b>Base</b> = 10 × Σ(weight × credit) ÷ Σ(weights of today’s active tasks). Unlogged tasks count as 0. On rest days the every-other-day task is left out entirely.</p>
-            <p><b>Penalties</b> follow an S-curve that never exceeds its max: phone up to −2.0 (−0.6 at 1 h over), late bedtime up to −1.5 (−0.75 at 1 h late).</p>
-            <p><b>Early bedtime</b> earns up to +0.5 (+0.3 at 30 min early).</p>
+            <p><b>Penalties</b> follow an S-curve that never exceeds its max. At your current weights: phone up to −${fmtMax(PHONE.max * s.phoneMult)} (−${phonePenalty(s.phoneAllowance + 60, s.phoneAllowance, s.phoneMult).toFixed(1)} at 1 h over), late bedtime up to −${fmtMax(LATE.max * s.bedMult)} (−${latePenalty(60, s.bedMult).toFixed(1)} at 1 h late).</p>
+            <p><b>Early bedtime</b> earns up to +${fmtMax(EARLY.max * s.bedMult)} (+${earlyBonus(30, s.bedMult).toFixed(1)} at 30 min early).</p>
             <p><b>Day score</b> = base + bonus − penalties, kept between 0 and 10. The day rolls over at 4:00 AM, so late nights count toward the previous day.</p>
           </div>
         </section>
@@ -123,6 +128,7 @@ export function SettingsView() {
       }
       case 'bedgoal': editBedGoal(); break;
       case 'allowance': editAllowance(); break;
+      case 'weight': editWeight(b.dataset.kind); break;
       case 'import': startImport(); break;
       case 'backup': await backup(); break;
       case 'restore': await restore(); break;
@@ -135,6 +141,42 @@ export function SettingsView() {
         break;
       }
     }
+  }
+
+  function editWeight(kind) {
+    const isPhone = kind === 'phone';
+    const key = isPhone ? 'phoneMult' : 'bedMult';
+    let m = state.settings[key];
+    const OPTS = [1, 1.5, 2, 3, 4];
+    const rows = (mult) => (isPhone
+      ? [['30 min over', phonePenalty(30, 0, mult)], ['1 h over', phonePenalty(60, 0, mult)], ['2 h over', phonePenalty(120, 0, mult)], ['Worst case', PHONE.max * mult]]
+        .map(([l, v]) => [l, `−${v.toFixed(1)}`])
+      : [['30 min early', `+${earlyBonus(30, mult).toFixed(1)}`], ['15 min late', `−${latePenalty(15, mult).toFixed(1)}`], ['30 min late', `−${latePenalty(30, mult).toFixed(1)}`],
+        ['1 h late', `−${latePenalty(60, mult).toFixed(1)}`], ['2 h late', `−${latePenalty(120, mult).toFixed(1)}`], ['Worst case', `−${fmtMax(LATE.max * mult)}`]]);
+    const table = (mult) => `<div class="weight-preview">${rows(mult).map(([l, v]) => `<div><span>${l}</span><b>${v}</b></div>`).join('')}</div>`;
+    openSheet({
+      title: isPhone ? 'Phone weight' : 'Bedtime weight',
+      html: `<p class="sheet-sub">How much ${isPhone ? 'screen time over your allowance' : 'going to bed late (or early)'} moves your day score, out of 10. ×1 is the original setting.</p>
+        <div class="chip-grid five" id="wopts">${OPTS.map((o) => `<button class="chip${o === m ? ' on' : ''}" data-m="${o}">×${o}</button>`).join('')}</div>
+        <div id="wprev">${table(m)}</div>
+        <div class="sheet-actions"><button class="btn ghost" data-close>Cancel</button><button class="btn primary" data-save>Save</button></div>`,
+      onMount(el, close) {
+        el.addEventListener('click', (e) => {
+          const c = e.target.closest('[data-m]');
+          if (c) {
+            m = +c.dataset.m;
+            el.querySelectorAll('[data-m]').forEach((x) => x.classList.toggle('on', +x.dataset.m === m));
+            el.querySelector('#wprev').innerHTML = table(m);
+          } else if (e.target.closest('[data-save]')) {
+            state.settings[key] = m;
+            settingsChanged();
+            close();
+            render();
+            showToast({ html: `${isPhone ? 'Phone' : 'Bedtime'} weight ×${m} · applies from today` });
+          }
+        });
+      },
+    });
   }
 
   function editBedGoal() {

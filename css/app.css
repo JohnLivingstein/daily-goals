@@ -531,6 +531,10 @@ svg { flex-shrink: 0; }
 .score-entry span { font-size: 22px; font-weight: 600; color: var(--ink-2); }
 .score-split { text-align: center; font-size: 14px; color: var(--ink-2); margin: 2px 0 6px; font-variant-numeric: tabular-nums; }
 .chip-grid.five { grid-template-columns: repeat(5, 1fr); }
+.weight-preview { margin-top: 14px; border-radius: 12px; background: var(--card-2); padding: 4px 14px; }
+.weight-preview div { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 0.5px solid var(--line); font-size: 15px; }
+.weight-preview div:last-child { border-bottom: 0; }
+.weight-preview b { font-variant-numeric: tabular-nums; }
 .sort-row { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 10px 4px; }
 .sort-row .seg-btn { min-height: 30px; font-size: 13px; }
 .content > .seg.wide .seg-btn { padding: 0 6px; font-size: 13px; }

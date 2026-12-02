@@ -1,6 +1,6 @@
 // Offline support: precache the app shell, serve from cache, refresh in the background.
 // Bump VERSION when you deploy changes so old caches are cleaned up.
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CACHE = `daily-goals-${VERSION}`;
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',

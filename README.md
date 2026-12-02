@@ -51,12 +51,14 @@ Notes on how imports behave:
 |---|---|
 | Credit | c = actual ÷ target (eating: healthy% ÷ target%; done = 1/0). c ≤ 1 → c; c > 1 → 1 + 0.3·(1 − e^(−1.5(c−1))) |
 | Base | 10 × Σ(weight × credit) ÷ Σ(weights of the day's active tasks); weight = priority × difficulty |
-| Phone penalty | 2.0 · x² ÷ (x² + 1.5²), x = hours over allowance |
-| Late bedtime | 1.5 · x² ÷ (x² + 60²), x = minutes after goal (after midnight = late) |
-| Early bedtime bonus | 0.5 · (1 − e^(−minutes early ÷ 30)) |
+| Phone penalty | W<sub>phone</sub> · 2.0 · x² ÷ (x² + 1.5²), x = hours over allowance |
+| Late bedtime | W<sub>bed</sub> · 1.5 · x² ÷ (x² + 60²), x = minutes after goal (after midnight = late) |
+| Early bedtime bonus | W<sub>bed</sub> · 0.5 · (1 − e^(−minutes early ÷ 30)) |
 | Day score | base + bonus − penalties, clamped to 0–10, one decimal |
 
-Your worked example (rest day: work 240, read 30, meditate 0, 75% healthy, 3.5 h phone, bed 30 min late) scores **8.1**. This case is covered by the tests.
+W<sub>phone</sub> and W<sub>bed</sub> are the habit weights, set under **More → Habits** (×1, ×1.5, ×2, ×3 or ×4). They default to **×2**, so screen time can cost up to −4.0, a late bedtime up to −3.0, and an early bedtime earns up to +1.0. Weight changes apply from today; past days keep the weight they were scored with.
+
+Your worked example (rest day: work 240, read 30, meditate 0, 75% healthy, 3.5 h phone, bed 30 min late) scores **8.1** at ×1 and **7.2** at the default ×2 (9.0 − 1.2 − 0.6). Both cases are covered by the tests.
 
 ## Updating the app
 

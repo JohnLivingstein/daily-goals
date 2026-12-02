@@ -104,3 +104,27 @@ test('backup parse validates the file', () => {
   const ok = St.parseBackup(JSON.stringify(St.backupPayload()));
   assert.equal(ok.app, 'daily-goals');
 });
+
+test('habit weights: past days keep ×1, today and new days use the setting', async () => {
+  const { appToday } = await import('../js/dates.js');
+  const today = appToday();
+  const day = (extra = {}) => ({ tasks: St.DEFAULT_TASKS, phone: 210, phoneAllowance: 150, bedtimeGoal: 1320, vals: {}, alt: {}, ...extra });
+  const older = { // a backup from before habit weights existed
+    app: 'daily-goals', schema: 2,
+    data: { schema: 2, meta: { startDate: '2026-10-01' }, settings: { tasks: St.DEFAULT_TASKS, bedtimeGoal: 1320, phoneAllowance: 150 },
+      days: { '2026-11-20': day(), [today]: day() }, foods: {}, foodLog: {} },
+  };
+  await St.restoreBackup(St.parseBackup(JSON.stringify(older)));
+  assert.equal(St.state.settings.phoneMult, 2);
+  assert.equal(St.state.settings.bedMult, 2);
+  assert.equal(St.state.days['2026-11-20'].phoneMult, 1);
+  assert.equal(St.state.days[today].phoneMult, 2);
+  assert.equal(St.scoreFor('2026-11-20').phonePenalty.toFixed(2), '0.62'); // unchanged
+  assert.equal(St.scoreFor(today).phonePenalty.toFixed(2), '1.23');
+  St.state.settings.phoneMult = 3;
+  St.settingsChanged();
+  assert.equal(St.state.days[today].phoneMult, 3);
+  assert.equal(St.state.days['2026-11-20'].phoneMult, 1);
+  assert.equal(St.materialize('2026-11-25').phoneMult, 3);
+  assert.ok(St.settingsDiffer(St.state.days['2026-11-20']));
+});

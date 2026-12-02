@@ -118,3 +118,17 @@ test('cronometer: older export without Time column, semicolon locale', () => {
 test('cronometer: rejects daily summary export with a helpful message', () => {
   assert.throws(() => C.parseServings('Date,Energy (kcal),Protein (g)\n2026-11-29,2100,120\n'), /Daily Nutrition/);
 });
+
+test('habit weights scale the phone/bedtime penalties and the early bonus', () => {
+  assert.equal(S.round1(S.phonePenalty(210, 150, 2)), 1.2);
+  assert.equal(S.round1(S.latePenalty(30, 2)), 0.6);
+  assert.equal(S.round1(S.earlyBonus(30, 2)), 0.6);
+  assert.ok(S.phonePenalty(10000, 150, 2) <= 4.0);
+  const day = {
+    tasks: TASKS, alt: { workout: false }, vals: { work: 240, read: 30, meditate: 0 },
+    bed: 22 * 60 + 30, phone: 210, bedtimeGoal: 22 * 60, phoneAllowance: 150,
+  };
+  const eat = { h: 750, u: 250 };
+  assert.equal(S.scoreDay(day, eat).final, 8.1); // ×1: the original worked example
+  assert.equal(S.scoreDay({ ...day, phoneMult: 2, bedMult: 2 }, eat).final, 7.2); // 9.0 − 1.2 − 0.6
+});
