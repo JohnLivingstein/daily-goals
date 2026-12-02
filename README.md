@@ -43,6 +43,19 @@ Notes on how imports behave:
 - **More → My foods** lists every food with its rating. Tap one to change it, and every day it appears on is rescored. You can sort by name, calories or rating.
 - Manual healthy/unhealthy calories are still available. They are *added on top of* any imported data for that day.
 
+### Getting calories from screenshots (via a Claude chat)
+
+Cronometer's CSV export has no calories, so its days are scored by counting items. For real calories, screenshot your Cronometer diary, which shows each food's calories, and have Claude turn the screenshots into an import file:
+
+1. Screenshot the diary for the day. Make sure the date is visible, and take as many screenshots as it takes to show every entry.
+2. Open a Claude chat, attach the screenshots, and paste this prompt:
+
+   > Here are screenshots of my Cronometer diary. Make a CSV file named `cronometer-YYYY-MM-DD.csv` (using the diary's date) with exactly these columns: `Day,Time,Group,Food Name,Amount,Energy (kcal)`. Write one row per food entry. `Day` is the diary date as YYYY-MM-DD. Copy `Food Name` exactly as shown, including brand names and commas, and put double quotes around any field that contains a comma. Copy `Amount` as shown. `Energy (kcal)` is that entry's calories as a plain number. Leave `Time` and `Group` empty if they aren't shown. Don't skip, merge or invent entries, and don't include totals, targets or summary rows. If anything is cut off or unreadable, list it for me instead of guessing.
+
+3. Save the CSV Claude gives you to Files. In Goals, tap **Cronometer** on the eating card and choose the file. Rate any new foods; foods you've rated before keep their ratings.
+
+Importing a day again replaces it, so the calorie file overrides that day's item-count import.
+
 ## Special days
 
 Tap **+ Special day** on any day when life gets in the way. Pick what happened and how long it lasted, and the app previews exactly what changes before you save.
